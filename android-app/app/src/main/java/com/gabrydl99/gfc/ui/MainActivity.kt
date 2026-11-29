@@ -295,6 +295,8 @@ class MainActivity : ComponentActivity() {
                             o.toString()
                         }
                         "preview" -> { val j = JSONObject(arg ?: "{}"); Preview.make(j.getJSONObject("item"), j.optInt("page")).toString() }
+                        "thumb" -> Preview.thumb(JSONObject(arg ?: "{}")).toString()
+                        "look" -> Preview.look(JSONObject(arg ?: "{}")).toString()
                         "reviewSave" -> { val j = JSONObject(arg ?: "{}"); Engine.reviewSave(j.getInt("id"), (j.optJSONObject("settings") ?: JSONObject()).toString()).toString() }
                         "reviewDiscard" -> { Engine.reviewDiscard(arg ?: ""); "true" }
                         "history" -> { val h = Engine.history(); val r = JSONArray(); for (k in h.length() - 1 downTo 0) r.put(h.get(k)); r.toString() }

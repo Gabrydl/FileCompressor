@@ -8,9 +8,11 @@
 <title>FileCompressor</title>
 <script>
 (function () {
-  var t = "auto";
+  var t = "auto", k = "classic";
   try { t = JSON.parse(localStorage.getItem("gfc.theme") || '"auto"'); } catch (e) {}
-  if (t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark");
+  try { k = (JSON.parse(localStorage.getItem("gfc.prefs") || "{}") || {}).skin || "classic"; } catch (e) {}
+  if (k === "carbon" || k === "neon") document.documentElement.classList.add("dark", "skin-" + k);
+  else if (t === "dark" || (t === "auto" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark");
 })();
 </script>
 <link rel="stylesheet" href="app.css">
@@ -20,6 +22,10 @@
   <header class="top">
     <img src="logo.png" alt="" class="logo">
     <div class="brand"><h1>FileCompressor</h1><p>Videos, photos, PDFs, audio and Office files, offline</p></div>
+    <div class="skin-wrap" id="skinWrap">
+      <button class="skin-btn" id="skinBtn" aria-haspopup="listbox" aria-expanded="false" title="Skin"><span data-ic="color"></span><span class="skin-name" id="skinName">Classic</span><span data-ic="down"></span></button>
+      <ul class="skin-list hidden" id="skinList" role="listbox" aria-label="Skin"></ul>
+    </div>
     <div class="top-actions">
       <button class="btn ghost" id="addFilesTop"><span data-ic="plus"></span><span>Add files</span></button>
       <button class="btn ghost" id="addFolderTop"><span data-ic="folder"></span><span>Add folder</span></button>
@@ -102,27 +108,19 @@
 
     <section class="block">
       <h3>How small</h3>
-      <div class="seg" id="modeSeg" role="radiogroup" aria-label="How small">
-        <button data-val="PERCENT" role="radio">Percentage</button>
-        <button data-val="SIZE" role="radio">Exact size</button>
-        <button data-val="CONVERT" role="radio">Convert only</button>
+      <div class="seg mode2" id="modeSeg" role="radiogroup" aria-label="How small">
+        <button data-val="COMPRESS" role="radio">Compress</button>
+        <button data-val="CONVERT" role="radio">Convert</button>
       </div>
-      <div class="mode-pane" data-mode="PERCENT">
-        <div class="range-row">
-          <input type="range" id="percent" min="5" max="90" step="5" aria-label="Final size in percent">
-          <output id="percentOut">30%</output>
-        </div>
-        <p class="help" id="percentHelp"></p>
-      </div>
-      <div class="mode-pane" data-mode="SIZE">
+      <div class="mode-pane" data-mode="COMPRESS">
         <div class="size-row">
-          <label class="field grow"><span>Final size of each file</span>
-            <input type="number" id="targetSize" min="1" max="1000000" step="any" inputmode="decimal"></label>
-          <div class="seg small unit" id="unitSeg" role="radiogroup" aria-label="Unit">
-            <button data-val="KB" role="radio">KB</button><button data-val="MB" role="radio">MB</button>
+          <label class="field grow"><span id="amountLabel">Final size of each file</span>
+            <input type="number" id="amount" min="1" max="1000000" step="any" inputmode="decimal"></label>
+          <div class="seg small unit" id="amountUnit" role="radiogroup" aria-label="Unit">
+            <button data-val="%" role="radio">%</button><button data-val="KB" role="radio">KB</button><button data-val="MB" role="radio">MB</button>
           </div>
         </div>
-        <p class="help" id="sizeHelp"></p>
+        <p class="help" id="amountHelp"></p>
       </div>
       <div class="mode-pane" data-mode="CONVERT">
         <p class="help">Files change format without aiming for a size. Pick the formats in Advanced, tab by tab. When the container allows it (for example MKV to MP4) the video isn't re-encoded, so no quality is lost. PDF and Office files are skipped.</p>

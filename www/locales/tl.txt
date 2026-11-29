@@ -532,3 +532,18 @@
 532|Kusang magbubukas muli ang FileCompressor sa ilang segundo.
 533|May ilang file ng programa na nawawala
 534|Patakbuhin ang Setup.exe mula sa folder ng FileCompressor at piliin ang Repair.
+535|Porsiyento ng orihinal na laki
+536|I-convert ang file na ito lang
+537|Hindi available ang folder ng pag-save: pumili ng iba o ikonekta ulit ang disk.
+538|Hindi makita ang folder na ito: ikonekta ulit ang disk o pumili ng ibang folder. Walang ico-compress hanggang doon.
+539|Hindi makita ang folder ng pag-save
+540|Ikonekta ulit ang disk o pumili ng ibang folder sa I-save sa.
+541|Tingnan ang file na ito
+542|Hindi mabuksan: {0}
+543|Hindi mabuksan.
+544|Hindi ma-play dito ang format na ito. Gamitin ang Buksan gamit ang… para panoorin ito sa ibang programa.
+545|Buksan gamit ang…
+546|Skin
+547|Classic
+548|Stealth carbon
+549|Neon

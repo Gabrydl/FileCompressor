@@ -532,3 +532,18 @@
 532|FileCompressor avautuu itsestään uudelleen muutaman sekunnin kuluttua.
 533|Joitakin ohjelmatiedostoja puuttuu
 534|Käynnistä Setup.exe FileCompressor-kansiosta ja valitse Korjaa.
+535|Prosenttia alkuperäisestä koosta
+536|Muunna vain tämä tiedosto
+537|Tallennuskansio ei ole käytettävissä: valitse toinen tai kytke levy uudelleen.
+538|Tätä kansiota ei löydy: kytke levy uudelleen tai valitse toinen kansio. Siihen asti mitään ei pakata.
+539|Tallennuskansiota ei löydy
+540|Kytke levy uudelleen tai valitse toinen kansio kohdassa Tallenna kansioon.
+541|Katso tätä tiedostoa
+542|Ei voi avata: {0}
+543|Ei voi avata.
+544|Tätä muotoa ei voi toistaa tässä. Avaa se toisessa ohjelmassa valinnalla Avaa sovelluksella….
+545|Avaa sovelluksella…
+546|Ulkoasu
+547|Klassinen
+548|Stealth carbon
+549|Neon

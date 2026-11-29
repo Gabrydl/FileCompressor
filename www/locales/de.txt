@@ -532,3 +532,18 @@
 532|FileCompressor öffnet sich in wenigen Sekunden von selbst wieder.
 533|Einige Programmdateien fehlen
 534|Starte Setup.exe im FileCompressor-Ordner und wähle Reparieren.
+535|Prozent der Originalgröße
+536|Nur diese Datei umwandeln
+537|Der Speicherordner ist nicht verfügbar: Wähle einen anderen oder schließe das Laufwerk wieder an.
+538|Dieser Ordner wurde nicht gefunden: Schließe das Laufwerk wieder an oder wähle einen anderen Ordner. Bis dahin wird nichts komprimiert.
+539|Speicherordner nicht gefunden
+540|Schließe das Laufwerk wieder an oder wähle unter Speichern in einen anderen Ordner.
+541|Diese Datei ansehen
+542|Kann nicht geöffnet werden: {0}
+543|Kann nicht geöffnet werden.
+544|Dieses Format kann hier nicht abgespielt werden. Nutze Öffnen mit…, um es in einem anderen Programm anzusehen.
+545|Öffnen mit…
+546|Skin
+547|Klassisch
+548|Stealth carbon
+549|Neon

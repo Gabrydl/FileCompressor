@@ -532,3 +532,18 @@
 532|O FileCompressor volta a abrir sozinho dentro de alguns segundos.
 533|Faltam alguns ficheiros do programa
 534|Execute o Setup.exe a partir da pasta do FileCompressor e escolha Reparar.
+535|Percentagem do tamanho original
+536|Converter só este ficheiro
+537|A pasta de gravação não está disponível: escolha outra ou volte a ligar o disco.
+538|Esta pasta não foi encontrada: volte a ligar o disco ou escolha outra pasta. Até lá nada é comprimido.
+539|Pasta de gravação não encontrada
+540|Volte a ligar o disco ou escolha outra pasta em Guardar em.
+541|Ver este ficheiro
+542|Não é possível abrir: {0}
+543|Não é possível abrir.
+544|Este formato não pode ser reproduzido aqui. Use Abrir com… para o ver noutro programa.
+545|Abrir com…
+546|Aspeto
+547|Clássico
+548|Stealth carbon
+549|Neon

@@ -532,3 +532,18 @@
 532|FileCompressor sam otworzy się ponownie za kilka sekund.
 533|Brakuje niektórych plików programu
 534|Uruchom Setup.exe z folderu FileCompressor i wybierz Napraw.
+535|Procent oryginalnego rozmiaru
+536|Konwertuj tylko ten plik
+537|Folder zapisu jest niedostępny: wybierz inny lub podłącz dysk.
+538|Nie znaleziono tego folderu: podłącz dysk lub wybierz inny folder. Do tego czasu nic nie zostanie skompresowane.
+539|Nie znaleziono folderu zapisu
+540|Podłącz dysk lub wybierz inny folder w Zapisz w.
+541|Zobacz ten plik
+542|Nie można otworzyć: {0}
+543|Nie można otworzyć.
+544|Tego formatu nie da się tu odtworzyć. Użyj Otwórz za pomocą…, by obejrzeć go w innym programie.
+545|Otwórz za pomocą…
+546|Skórka
+547|Klasyczna
+548|Stealth carbon
+549|Neon

@@ -532,3 +532,18 @@
 532|FileCompressor opens again by itself in a few seconds.
 533|Some program files are missing
 534|Run Setup.exe from the FileCompressor folder and choose Repair.
+535|Percent of the original size
+536|Convert only this file
+537|The save folder isn't available: choose another one or reconnect the disk.
+538|This folder can't be found: reconnect the disk or choose another folder. Nothing is compressed until then.
+539|Save folder not found
+540|Reconnect the disk or choose another folder in Save to.
+541|Look at this file
+542|Can't open it: {0}
+543|Can't open it.
+544|This format can't be played here. Use Open with… to watch it in another program.
+545|Open with…
+546|Skin
+547|Classic
+548|Stealth carbon
+549|Neon

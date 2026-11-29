@@ -41,4 +41,12 @@ contextBridge.exposeInMainWorld("Desktop", {
   onUpdate: (cb) => ipcRenderer.on("update", (_e, u) => cb(u)),
   onUpdateProgress: (cb) => ipcRenderer.on("update-progress", (_e, f) => cb(f)),
   installUpdate: () => ipcRenderer.invoke("update-install"),
+  // 1.11.0: the save folder is remembered across updates, and a missing one is reported
+  dirExists: (p) => ipcRenderer.sendSync("dir-exists", p),
+  rememberOutDir: (p) => ipcRenderer.send("out-dir-set", p),
+  savedOutDir: () => ipcRenderer.sendSync("out-dir-get"),
+  onOutMissing: (cb) => ipcRenderer.on("out-missing", (_e, p) => cb(p)),
+  thumb: (it) => ipcRenderer.invoke("thumb", it),
+  look: (it) => ipcRenderer.invoke("look", it),
+  openWith: (p) => ipcRenderer.send("open-with", p),
 });

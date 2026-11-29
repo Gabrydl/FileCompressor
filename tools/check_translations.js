@@ -39,7 +39,7 @@ const args = process.argv.slice(2).filter(a => a.trim());
 const CODES = args.length ? args.filter(c => NAMES[c]) : Object.keys(NAMES);
 
 // texts that are the same in every language (names, units, formats)
-const KEEP = /^(?:[\d\s.,:;×x%()\-–+/{}·…"“”„«»]|MB|KB|GB|fps|px|PDFs?|MP4|MP3|M4A|JPG|PNG|MKV|OCR|EXIF|GPS|DRM|AES-256|Excel|Word|PowerPoint|Office|WhatsApp|Telegram|Instagram|Discord|Opus|E-?mail|Audio|Video|Auto|Letter|PdfEditor|FileCompressor|Windows|Ctrl|Shift|Original|Compressed|zip|ffmpeg|Gabriele|Format|Privacy|System|Slide|Text|Draft|Final|Program|Field|Initials|Stamp|Signature|Margin|Opacity|Position|Resolution|Expired|Media|Title|Author|Instagram|Ink|Bold|Unit|Arrow)+$/;
+const KEEP = /^(?:[\d\s.,:;×x%()\-–+/{}·…"“”„«»]|MB|KB|GB|fps|px|PDFs?|MP4|MP3|M4A|JPG|PNG|MKV|OCR|EXIF|GPS|DRM|AES-256|Excel|Word|PowerPoint|Office|WhatsApp|Telegram|Instagram|Discord|Opus|E-?mail|Audio|Video|Auto|Letter|PdfEditor|FileCompressor|Windows|Ctrl|Shift|Original|Compressed|zip|ffmpeg|Gabriele|Format|Privacy|System|Slide|Text|Draft|Final|Program|Field|Initials|Stamp|Signature|Margin|Opacity|Position|Resolution|Expired|Media|Title|Author|Instagram|Ink|Bold|Unit|Arrow|Stealth|carbon|Neon|Classic)+$/;
 
 const txt = [];
 const report = {};

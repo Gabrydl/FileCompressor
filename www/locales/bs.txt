@@ -532,3 +532,18 @@
 532|FileCompressor se sam ponovo otvara za nekoliko sekundi.
 533|Nedostaju neke datoteke programa
 534|Pokreni Setup.exe iz foldera FileCompressor i odaberi Popravi.
+535|Procenat izvorne veličine
+536|Pretvori samo ovu datoteku
+537|Folder za spremanje nije dostupan: odaberi drugi ili ponovo spoji disk.
+538|Ovaj folder nije pronađen: ponovo spoji disk ili odaberi drugi folder. Do tada se ništa ne komprimuje.
+539|Folder za spremanje nije pronađen
+540|Ponovo spoji disk ili odaberi drugi folder u Spremi u.
+541|Pogledaj ovu datoteku
+542|Ne može se otvoriti: {0}
+543|Ne može se otvoriti.
+544|Ovaj format se ovdje ne može reproducirati. Koristi Otvori s… da ga pogledaš u drugom programu.
+545|Otvori s…
+546|Izgled
+547|Klasično
+548|Stealth carbon
+549|Neon

@@ -165,6 +165,17 @@ ipcMain.handle("pick-folder", async () => {
 });
 ipcMain.handle("expand", (_e, paths) => expand(paths));
 ipcMain.on("default-out", (e) => { e.returnValue = defaultOutDir(); });
+// 1.11: the chosen folder is kept also outside the program folder, so an update or a repair never loses it,
+// and a folder that is gone (disk unplugged, folder deleted) is reported instead of silently using another one
+const OUT_BACKUP = path.join(app.getPath("appData"), "FileCompressor-settings", "outdir.json");
+const isDefaultOut = (d) => path.resolve(outDirOf(d)) === path.resolve(defaultOutDir());
+function outExists(d) { if (!d) return false; if (isDefaultOut(d)) return true; try { return fs.statSync(d).isDirectory(); } catch (_) { return false; } }
+ipcMain.on("dir-exists", (e, p) => { e.returnValue = outExists(p); });
+ipcMain.on("out-dir-set", (_e, p) => {
+  if (!p) return;
+  try { fs.mkdirSync(path.dirname(OUT_BACKUP), { recursive: true }); fs.writeFileSync(OUT_BACKUP, JSON.stringify({ outputDir: p })); } catch (_) { /* */ }
+});
+ipcMain.on("out-dir-get", (e) => { try { e.returnValue = JSON.parse(fs.readFileSync(OUT_BACKUP, "utf8")).outputDir || ""; } catch (_) { e.returnValue = ""; } });
 ipcMain.handle("choose-out", async (_e, current) => {
   const r = await dialog.showOpenDialog(win, { title: T("Save results in"), defaultPath: current || undefined, properties: ["openDirectory", "createDirectory"] });
   if (r.canceled || !r.filePaths[0]) return null;
@@ -174,9 +185,11 @@ ipcMain.handle("choose-out", async (_e, current) => {
 ipcMain.on("start", (_e, items, settings) => {
   if (worker) return;
   settings.outputDir = outDirOf(settings.outputDir);
-  if (!writable(settings.outputDir)) {
-    settings.outputDir = defaultOutDir();
-    if (win) win.webContents.send("note", T("The output folder can't be written, so the default folder is used."));
+  if (!outExists(settings.outputDir) || !writable(settings.outputDir)) {
+    // never another folder in its place: the page shows the error and waits for a new folder
+    L.log("error", `save folder not available: ${settings.outputDir}`);
+    if (win) { win.webContents.send("out-missing", settings.outputDir); win.webContents.send("finished", { stopped: true, missing: true, outRoot: settings.outputDir }); }
+    return;
   }
   worker = utilityProcess.fork(path.join(__dirname, "engine", "worker.js"), [], { serviceName: "FileCompressor engine", stdio: "ignore" });
   let finished = false;
@@ -281,6 +294,44 @@ ipcMain.handle("inspect", async (_e, list) => {
 });
 
 // ------------------------------------------------------------------ before/after view and saving after it
+// ------------------------------------------------------------------ 1.11: thumbnails in the list, and what they open
+ipcMain.handle("thumb", async (_e, it) => {
+  try {
+    if (!it || !it.path || !fs.existsSync(it.path)) return null;
+    if (it.kind === "image") return "data:image/png;base64," + (await image.previewPng(it.path, 200)).toString("base64");
+    if (it.kind === "pdf" && fs.statSync(it.path).size < 200 * 1024 * 1024) return "data:image/png;base64," + (await pdf.renderPage(it.path, 0, 200)).png.toString("base64");
+    if (it.kind === "video") {
+      const dir = path.join(PREVIEW_ROOT, "thumbs");
+      fs.mkdirSync(dir, { recursive: true });
+      const f = path.join(dir, it.id + "-" + Date.now() + ".jpg");
+      const i = await media.inspect(it.path);
+      await media.frame(it.path, Math.min(30, (i.duration || 0) * 0.1), f, 320);
+      const data = fs.readFileSync(f).toString("base64");
+      fs.rm(f, { force: true }, () => {});
+      return "data:image/jpeg;base64," + data;
+    }
+  } catch (_) { /* no thumbnail: the icon stays */ }
+  return null;
+});
+ipcMain.handle("look", async (_e, it) => {
+  try {
+    if (!it || !it.path || !fs.existsSync(it.path)) return { type: "none", error: T("The file isn't there anymore.") };
+    if (it.kind === "image") {
+      const dir = path.join(PREVIEW_ROOT, "views");
+      fs.mkdirSync(dir, { recursive: true });
+      const f = path.join(dir, "look-" + it.id + "-" + Date.now() + ".png");
+      fs.writeFileSync(f, await image.previewPng(it.path, 2200));
+      return { type: "image", url: share(f) };
+    }
+    if (it.kind === "video" || it.kind === "audio") return { type: it.kind, url: share(it.path) };
+    // PDF and Office: the program Windows uses for that type (for example PdfEditor if it is the default PDF program)
+    const err = await shell.openPath(it.path);
+    return err ? { type: "none", error: err } : { type: "opened" };
+  } catch (e) { return { type: "none", error: String(e.message || e) }; }
+});
+// "Open with…": the Windows list of programs for this file
+ipcMain.on("open-with", (_e, p) => { if (p && fs.existsSync(p)) execFile("rundll32.exe", ["shell32.dll,OpenAs_RunDLL", p], () => {}); });
+
 ipcMain.handle("preview", async (_e, it, page = 0) => {
   const dir = path.join(PREVIEW_ROOT, "views");
   fs.mkdirSync(dir, { recursive: true });

@@ -532,3 +532,18 @@
 532|FileCompressor se za pár sekund sám znovu otevře.
 533|Chybí některé soubory programu
 534|Spusťte Setup.exe ze složky FileCompressor a zvolte Opravit.
+535|Procento původní velikosti
+536|Převést jen tento soubor
+537|Složka pro ukládání není dostupná: zvolte jinou nebo znovu připojte disk.
+538|Tato složka nebyla nalezena: znovu připojte disk nebo zvolte jinou složku. Do té doby se nic nekomprimuje.
+539|Složka pro ukládání nenalezena
+540|Znovu připojte disk nebo zvolte jinou složku v Uložit do.
+541|Zobrazit tento soubor
+542|Nelze otevřít: {0}
+543|Nelze otevřít.
+544|Tento formát zde nelze přehrát. Použijte Otevřít v…, abyste ho viděli v jiném programu.
+545|Otevřít v…
+546|Vzhled
+547|Klasický
+548|Stealth carbon
+549|Neon

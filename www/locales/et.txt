@@ -532,3 +532,18 @@
 532|FileCompressor avaneb mõne sekundi pärast ise uuesti.
 533|Mõned programmifailid puuduvad
 534|Käivita FileCompressori kaustast Setup.exe ja vali Paranda.
+535|Protsent algsest suurusest
+536|Teisenda ainult see fail
+537|Salvestuskaust pole saadaval: vali teine või ühenda ketas uuesti.
+538|Seda kausta ei leitud: ühenda ketas uuesti või vali teine kaust. Seni ei tihendata midagi.
+539|Salvestuskausta ei leitud
+540|Ühenda ketas uuesti või vali jaotises Salvesta kausta teine kaust.
+541|Vaata seda faili
+542|Ei saa avada: {0}
+543|Ei saa avada.
+544|Seda vormingut ei saa siin esitada. Kasuta valikut Ava rakendusega…, et seda teises programmis vaadata.
+545|Ava rakendusega…
+546|Kujundus
+547|Klassikaline
+548|Stealth carbon
+549|Neon

@@ -532,3 +532,18 @@
 532|FileCompressor se rouvre tout seul dans quelques secondes.
 533|Des fichiers du programme manquent
 534|Lance Setup.exe depuis le dossier de FileCompressor et choisis Réparer.
+535|Pourcentage de la taille d'origine
+536|Convertir seulement ce fichier
+537|Le dossier d'enregistrement n'est pas disponible : choisis-en un autre ou rebranche le disque.
+538|Ce dossier est introuvable : rebranche le disque ou choisis un autre dossier. Rien n'est compressé d'ici là.
+539|Dossier d'enregistrement introuvable
+540|Rebranche le disque ou choisis un autre dossier dans Enregistrer dans.
+541|Voir ce fichier
+542|Impossible de l'ouvrir : {0}
+543|Impossible de l'ouvrir.
+544|Ce format ne peut pas être lu ici. Utilise Ouvrir avec… pour le voir dans un autre programme.
+545|Ouvrir avec…
+546|Thème
+547|Classique
+548|Stealth carbon
+549|Neon

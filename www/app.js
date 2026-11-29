@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { T, languageButton } from "./i18n.js";
 
-const VERSION = "1.10.0";
+const VERSION = "1.11.0";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KB = 1024, MB = 1024 * 1024;
@@ -71,6 +71,9 @@ function mockHost() {
     history: async () => [{ id: "1", name: "IMG_2041.jpg", kind: "image", path: "C:\\x\\IMG_2041.jpg", out: "C:\\out\\IMG_2041_compressed.jpg", origTo: "C:\\out\\Original\\IMG_2041.jpg", oldSize: 6.2e6, newSize: 1.1e6, at: Date.now() - 3600e3 },
       { id: "2", name: "notes.pdf", kind: "pdf", path: "C:\\x\\notes.pdf", out: "C:\\out\\notes_compressed.pdf", origTo: "", oldSize: 612e3, newSize: 488e3, at: Date.now() - 86400e3 }],
     historyClear: async () => true, restore: async () => ({ ok: true, path: "C:\\x\\file" }),
+    thumb: async (it) => it.kind === "audio" || it.kind === "office" ? null : "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="112" height="84"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${it.kind === "pdf" ? "#fff" : "#3d6b4a"}"/><stop offset="1" stop-color="${it.kind === "pdf" ? "#ddd" : "#d8c98a"}"/></linearGradient></defs><rect width="112" height="84" fill="url(#g)"/></svg>`),
+    look: async (it) => (it.kind === "pdf" || it.kind === "office" ? { type: "opened" } : { type: it.kind === "image" ? "image" : it.kind, url: it.kind === "image" ? "logo.png" : "" }),
+    openWith: () => {}, dirExists: (p) => !String(p).startsWith("X:"), rememberOutDir: () => {}, savedOutDir: () => "",
     paste: async () => ({ files: [], skipped: [], empty: true }), startDrag: () => {}, notify: () => {}, focused: () => true, explorerMenu: async () => true,
     openPath: () => {}, showItem: () => {}, openFolder: () => {}, setTheme: () => {}, ready: () => {},
   };
@@ -86,7 +89,7 @@ const COMP = { mode: "PERCENT", percent: 30, targetSize: 10, sizeUnit: "MB", res
   pdfMeta: true, pdfFonts: true, pdfExtras: true, pdfPhotos: true, pdfGray: false, pdfAsPictures: false, officePhotos: true, preset: "",
   totalMax: "", totalUnit: "GB" };
 const PREFS = { outputDir: "", preview: false, skipSmaller: true, perFile: false, explorerMenu: false, paste: true, dragOut: true,
-  notify: true, sound: true, history: true, remember: true, tab: "general" };
+  notify: true, sound: true, history: true, remember: true, tab: "general", lastSizeMode: "PERCENT", skin: "classic" };
 function loadSettings() {
   let comp = storeGet("comp", null), prefs = storeGet("prefs", null);
   if (!comp && !prefs) {
@@ -125,7 +128,7 @@ const S = new Proxy(BASE, {
     return true;
   },
 });
-if (!S.outputDir) S.outputDir = H.defaultOutDir();
+if (!S.outputDir) S.outputDir = (H.savedOutDir && H.savedOutDir()) || H.defaultOutDir();
 {
   // up to 1.8 the default was the program folder, with results in its Compressed subfolder: point straight at that subfolder now
   const d = H.defaultOutDir(), sep = d.includes("\\") ? "\\" : "/";
@@ -134,7 +137,17 @@ if (!S.outputDir) S.outputDir = H.defaultOutDir();
 function save() {
   storeSet("comp", Object.fromEntries(Object.keys(COMP).map(k => [k, BASE[k]])));
   storeSet("prefs", Object.fromEntries(Object.keys(PREFS).map(k => [k, BASE[k]])));
+  if (H.rememberOutDir && BASE.outputDir !== lastSavedOut) { lastSavedOut = BASE.outputDir; H.rememberOutDir(BASE.outputDir); }
 }
+var lastSavedOut = "";
+/** Windows: the save folder can disappear (disk unplugged, folder deleted): then nothing is compressed until it is back or another is chosen. */
+var outMissing = false;
+function checkOut() {
+  if (!H.dirExists) return;
+  const m = !H.dirExists(BASE.outputDir);
+  if (m !== outMissing) { outMissing = m; if (typeof drawSettings === "function") { drawSettings(); drawAction(); } }
+}
+function outOk() { checkOut(); return !outMissing; }
 const targetBytes = (s) => (+s.targetSize || 0) * (s.sizeUnit === "KB" ? KB : MB);
 /** "Total max" above the list, in bytes (0 = no limit). */
 const capBytes = () => { const v = parseFloat(BASE.totalMax); return v > 0 ? v * (BASE.totalUnit === "GB" ? 1024 * MB : MB) : 0; };
@@ -220,28 +233,37 @@ const allSegs = () => document.querySelectorAll(".seg");
 window.addEventListener("resize", () => allSegs().forEach(s => placeMarker(s, true)));
 if (document.fonts) document.fonts.ready.then(() => allSegs().forEach(s => placeMarker(s, true)));
 
-function manual(k, v) { S[k] = v; S.preset = ""; save(); drawSettings(); drawList(); }
+function manual(k, v) { S[k] = v; if (k === "mode" && v !== "CONVERT" && !SEL) BASE.lastSizeMode = v; S.preset = ""; save(); drawSettings(); drawList(); }
 function drawSettings() {
   document.querySelectorAll("#presets .chip").forEach(c => c.classList.toggle("on", c.dataset.id === S.preset));
   const p = allPresets().find(x => x.id === S.preset);
   $("presetHelp").textContent = p ? presetDesc(p) : "";
-  seg($("modeSeg"), S.mode, v => manual("mode", v));
-  document.querySelectorAll(".mode-pane").forEach(m => m.classList.toggle("on", m.dataset.mode === S.mode));
-  $("percent").value = S.percent;
-  $("percent").style.setProperty("--fill", ((S.percent - 5) / 85 * 100) + "%");
-  $("percentOut").textContent = S.percent + "%";
-  const gb = S.percent * 10.24;
-  $("percentHelp").textContent = T("Each file ends up at about {0}% of its size: a 1 GB video becomes about {1}, a 600 KB PDF about {2} KB.", S.percent, gb >= 1000 ? (gb / 1024).toFixed(1) + " GB" : Math.round(gb) + " MB", Math.round(6 * S.percent));
-  if (document.activeElement !== $("targetSize")) $("targetSize").value = S.targetSize;
-  $("targetSize").step = S.sizeUnit === "KB" ? "10" : "0.5";
-  seg($("unitSeg"), S.sizeUnit, v => {
-    // keep the same amount when switching unit (10 MB -> 10240 KB), rounded so it reads well
-    const bytes = targetBytes(S);
-    S.sizeUnit = v;
-    S.targetSize = v === "KB" ? Math.max(1, Math.round(bytes / KB)) : Math.max(0.01, Math.round(bytes / MB * 100) / 100);
-    S.preset = ""; save(); drawSettings(); drawList();
+  // 1.11: Compress | Convert; under Compress one box: a number and % / KB / MB
+  const conv = S.mode === "CONVERT";
+  seg($("modeSeg"), conv ? "CONVERT" : "COMPRESS", v => {
+    if (v === "CONVERT") manual("mode", "CONVERT");
+    else if (S.mode === "CONVERT") manual("mode", BASE.lastSizeMode === "SIZE" ? "SIZE" : "PERCENT");
   });
-  $("sizeHelp").textContent = T("Every file is brought to about {0} {1}. ", S.targetSize, S.sizeUnit) + (S.skipSmaller ? T("Files already smaller are skipped.") : T("Files already smaller are still optimized without aiming lower."));
+  $("modeSeg").classList.toggle("conv", conv);
+  document.querySelectorAll(".mode-pane").forEach(m => m.classList.toggle("on", m.dataset.mode === (conv ? "CONVERT" : "COMPRESS")));
+  const pct = S.mode !== "SIZE";
+  if (document.activeElement !== $("amount")) $("amount").value = pct ? S.percent : S.targetSize;
+  $("amount").step = pct ? "5" : S.sizeUnit === "KB" ? "10" : "0.5";
+  $("amount").max = pct ? "95" : "1000000";
+  $("amountLabel").textContent = pct ? T("Percent of the original size") : T("Final size of each file");
+  seg($("amountUnit"), pct ? "%" : S.sizeUnit, v => {
+    if (v === "%") { manual("mode", "PERCENT"); return; }
+    if (S.mode === "SIZE" && S.sizeUnit !== v) {
+      // keep the same amount when switching unit (10 MB -> 10240 KB), rounded so it reads well
+      const bytes = targetBytes(S);
+      S.targetSize = v === "KB" ? Math.max(1, Math.round(bytes / KB)) : Math.max(0.01, Math.round(bytes / MB * 100) / 100);
+    }
+    S.sizeUnit = v; S.mode = "SIZE"; S.preset = ""; save(); drawSettings(); drawList();
+  });
+  if (pct) {
+    const gb = S.percent * 10.24;
+    $("amountHelp").textContent = T("Each file ends up at about {0}% of its size: a 1 GB video becomes about {1}, a 600 KB PDF about {2} KB.", S.percent, gb >= 1000 ? (gb / 1024).toFixed(1) + " GB" : Math.round(gb) + " MB", Math.round(6 * S.percent));
+  } else $("amountHelp").textContent = T("Every file is brought to about {0} {1}. ", S.targetSize, S.sizeUnit) + (S.skipSmaller ? T("Files already smaller are skipped.") : T("Files already smaller are still optimized without aiming lower."));
   for (const k of ["resolution", "fps", "videoFormat", "imageFormat", "audioFormat"]) $(k).value = S[k];
   seg($("speedSeg"), S.speed, v => manual("speed", v));
   document.querySelectorAll("[data-opt]").forEach(el => { el.checked = !!S[el.dataset.opt]; });
@@ -251,7 +273,10 @@ function drawSettings() {
   $("pxRow").classList.toggle("off", !S.photoResize);
   $("outPath").textContent = "\u200e" + (H.outLabel ? H.outLabel(S.outputDir).replace(/^Phone storage/, T("Phone storage")) : S.outputDir) + (PHONE && S.outputDir === H.defaultOutDir() ? "  " + T("(default)") : "");
   $("outPath").title = S.outputDir;
-  $("saveHelp").textContent = T("Compressed files go straight into this folder as name_compressed. Originals stay where they are.");
+  $("saveHelp").textContent = outMissing ? T("This folder can't be found: reconnect the disk or choose another folder. Nothing is compressed until then.")
+    : T("Compressed files go straight into this folder as name_compressed. Originals stay where they are.");
+  $("saveHelp").classList.toggle("err", outMissing);
+  $("folderBox").classList.toggle("err", outMissing);
   seg($("themeSeg"), storeGet("theme", "auto"), v => setTheme(v));
   $("pasteHint").classList.toggle("hidden", !S.paste || PHONE);
   if (document.activeElement !== $("totalMax")) $("totalMax").value = S.totalMax;
@@ -299,8 +324,13 @@ $("tabs").onclick = (e) => {
   if (!advOpen) advOpen = true;
   drawTabs();
 };
-$("percent").oninput = () => { S.percent = +$("percent").value; S.preset = ""; save(); drawSettings(); drawList(); };
-$("targetSize").oninput = () => { const v = parseFloat($("targetSize").value); if (v > 0) { S.targetSize = v; S.preset = ""; save(); drawSettings(); drawList(); } };
+$("amount").oninput = () => {
+  const v = parseFloat($("amount").value);
+  if (!(v > 0)) return;
+  if (S.mode === "SIZE") S.targetSize = v; else S.percent = Math.max(1, Math.min(95, Math.round(v)));
+  S.preset = ""; save(); drawSettings(); drawList();
+};
+$("amount").onblur = () => drawSettings();
 for (const k of ["resolution", "fps", "videoFormat", "imageFormat", "audioFormat"]) $(k).onchange = () => manual(k, $(k).value);
 for (const k of ["photoW", "photoH"]) $(k).oninput = () => { const v = parseInt($(k).value, 10); S[k] = v > 0 ? v : ""; S.preset = ""; save(); };
 document.querySelectorAll("[data-opt]").forEach(el => { el.onchange = () => { S[el.dataset.opt] = el.checked; S.preset = ""; save(); drawSettings(); drawList(); }; });
@@ -316,7 +346,10 @@ document.querySelectorAll("[data-pref]").forEach(el => {
   };
 });
 $("selAll").onclick = () => unselect();
-$("changeFolder").onclick = async () => { const d = await H.chooseOutDir(S.outputDir); if (d) { S.outputDir = d; save(); drawSettings(); } };
+$("changeFolder").onclick = async () => { const d = await H.chooseOutDir(S.outputDir); if (d) { S.outputDir = d; save(); outMissing = false; checkOut(); drawSettings(); drawAction(); } };
+if (H.onOutMissing) H.onOutMissing(() => { outMissing = true; drawSettings(); drawAction(); toast(T("The save folder isn't available: choose another one or reconnect the disk."), 4500); });
+window.addEventListener("focus", () => checkOut());
+setInterval(() => { if (!running) checkOut(); }, 4000);
 $("openFolder").onclick = () => H.openFolder(S.outputDir);
 $("totalMax").oninput = () => { const v = parseFloat($("totalMax").value); S.totalMax = v > 0 ? v : ""; save(); $("totalCap").classList.toggle("on", capBytes() > 0); drawList(); };
 $("totalUnit").onchange = () => { S.totalUnit = $("totalUnit").value; save(); drawSettings(); drawList(); };
@@ -346,8 +379,29 @@ if (H.openLog) {
 // ================================================================== theme
 const themeMq = matchMedia("(prefers-color-scheme: dark)");
 const wantsDark = (t) => t === "dark" || (t === "auto" && themeMq.matches);
+// 1.11: skins, picked in the top bar and applied at once (Stealth carbon and Neon are dark skins)
+const SKINS = [{ id: "classic", name: "Classic" }, { id: "carbon", name: "Stealth carbon" }, { id: "neon", name: "Neon" }];
+const skinOf = () => (SKINS.some(k => k.id === BASE.skin) ? BASE.skin : "classic");
+function drawSkins() {
+  const cur = skinOf();
+  $("skinName").textContent = T(SKINS.find(k => k.id === cur).name);
+  $("skinList").innerHTML = SKINS.map(k => `<li><button role="option" data-skin="${k.id}" aria-selected="${k.id === cur}" class="${k.id === cur ? "on" : ""}"><span class="sw ${k.id}"></span><span>${esc(T(k.name))}</span>${k.id === cur ? icon("check", "ck") : ""}</button></li>`).join("");
+}
+function setSkin(id) {
+  BASE.skin = id; save();
+  const root = document.documentElement;
+  root.classList.remove("skin-carbon", "skin-neon");
+  if (id !== "classic") root.classList.add("skin-" + id);
+  drawSkins(); applyTheme();
+  requestAnimationFrame(() => allSegs().forEach(sg => placeMarker(sg, true)));
+}
+const skinMenu = (open) => { $("skinList").classList.toggle("hidden", !open); $("skinBtn").setAttribute("aria-expanded", open); };
+$("skinBtn").onclick = (e) => { e.stopPropagation(); drawSkins(); skinMenu($("skinList").classList.contains("hidden")); };
+$("skinList").onclick = (e) => { const b = e.target.closest("[data-skin]"); if (!b) return; skinMenu(false); setSkin(b.dataset.skin); };
+document.addEventListener("click", (e) => { if (!e.target.closest("#skinWrap")) skinMenu(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") skinMenu(false); });
 function applyTheme() {
-  const t = storeGet("theme", "auto"), dark = wantsDark(t);
+  const t = storeGet("theme", "auto"), dark = skinOf() !== "classic" || wantsDark(t);
   document.documentElement.classList.toggle("dark", dark);
   $("themeBtn").innerHTML = icon(dark ? "sun" : "moon");
   seg($("themeSeg"), t, v => setTheme(v));
@@ -467,7 +521,7 @@ function addFiles(files, skipped = []) {
   if (files.length && !added.length && !skipped.length) toast(T("Already in the list."));
   drawList(true);
   if (added.length) autoTab();
-  detect(added);
+  detect(added).then(() => loadThumbs(added));
   if (skipped.length) notSupported(skipped);
 }
 /** Files the app can't handle: say which ones and why, instead of dropping them silently. */
@@ -481,6 +535,41 @@ function notSupported(names) {
     <ul class="bad-list">${rows}</ul>${more}
     <p class="sub">${esc(T("FileCompressor works with videos, audio, photos, PDF and Word, Excel and PowerPoint files."))}</p>
     <div class="btns"><button class="btn small primary" data-ok>OK</button></div>`, card => { card.querySelector("[data-ok]").onclick = () => closeSheet(); });
+}
+/** 1.11: small pictures for photos, videos and PDFs, two at a time so the list stays quick. */
+async function loadThumbs(list) {
+  if (!H.thumb) return;
+  const todo = list.filter(i => ["image", "video", "pdf"].includes(i.kind) && !i.thumb && !(i.info && i.info.unreadable));
+  const one = async () => {
+    for (let it = todo.shift(); it; it = todo.shift()) {
+      if (!items.includes(it)) continue;
+      let u = null;
+      try { u = await H.thumb({ id: it.id, path: it.path, kind: it.kind, name: it.name }); } catch (_) { /* */ }
+      if (u && items.includes(it)) { it.thumb = u; if (it.status !== "working") patchRow(it, true, false); }
+    }
+  };
+  await Promise.all([one(), one()]);
+}
+/** Click on a thumbnail: photo, video and audio open here; PDF and Office files open in the program the computer or phone uses for them. */
+async function lookAt(it) {
+  if (!H.look) { itemSheet(it); return; }
+  let r;
+  try { r = await H.look({ id: it.id, path: it.path, kind: it.kind, name: it.name }); } catch (e) { r = { type: "none", error: String(e) }; }
+  if (!r || r.type === "opened") return;
+  if (r.type === "none") { toast(r.error ? T("Can't open it: {0}", r.error) : T("Can't open it."), 4000); return; }
+  const media = r.type === "image" ? `<img src="${r.url}" alt="">`
+    : r.type === "video" ? `<video src="${r.url}" controls autoplay playsinline></video>`
+    : `<div class="look-audio">${icon("music")}<audio src="${r.url}" controls autoplay></audio></div>`;
+  await sheet(`<div class="look look-${r.type}">${media}</div>
+    <p class="note hidden" data-err>${esc(T("This format can't be played here. Use Open with… to watch it in another program."))}</p>
+    <div class="look-bar"><div class="look-tx"><b>${esc(it.name)}</b><small>${esc(KIND_NAME[it.kind])} · ${human(it.size)}${it.path && !PHONE ? " · " + esc(it.path) : ""}</small></div>
+    ${H.openWith ? `<button class="btn small" data-w>${esc(T("Open with…"))}</button>` : ""}<button class="btn small primary" data-x>${esc(T("Close"))}</button></div>`, card => {
+    card.querySelector("[data-x]").onclick = () => closeSheet();
+    const w = card.querySelector("[data-w]");
+    if (w) w.onclick = () => { H.openWith(it.path); closeSheet(); };
+    const m = card.querySelector("video, audio");
+    if (m) m.onerror = () => card.querySelector("[data-err]").classList.remove("hidden");
+  });
 }
 /** Look inside the new files, then show what they contain and which options apply. */
 async function detect(list) {
@@ -553,12 +642,15 @@ function rowHtml(it) {
     const ph = g != null ? (unit === "KB" ? Math.max(1, Math.round(g / KB)) : Math.round(g / MB * 10) / 10) : "";
     sizes += `<span class="arrow">→</span><span class="own-size${set ? " set" : ""}" title="${esc(T("Size for this file only. Leave it empty to use the setting on the right."))}"><input type="number" min="0" step="any" inputmode="decimal" data-own-size value="${set ? esc(o.targetSize) : ""}" placeholder="${ph}" aria-label="${esc(T("Size for this file only"))}"><select data-own-unit aria-label="${esc(T("Unit"))}"><option${unit === "KB" ? " selected" : ""}>KB</option><option${unit === "MB" ? " selected" : ""}>MB</option></select></span>`;
   }
-  const acts = (it.status === "waiting" && !running ? `<button class="btn small primary one-go" data-act="go" title="${esc(T("Compress only this file"))}">${esc(BASE.mode === "CONVERT" && !(it.over && it.over.mode) ? T("Convert") : T("Compress"))}</button>` : "")
+  const acts = (it.status === "waiting" && !running ? `<button class="btn small primary one-go" data-act="go" title="${esc(T("Compress only this file"))}">${esc(T("Compress"))}</button><button class="btn small convert one-go" data-act="conv" title="${esc(T("Convert only this file"))}">${esc(T("Convert"))}</button>` : "")
     + `<button class="icon-btn row-more" data-act="more" aria-label="${esc(T("Details"))}" title="${esc(T("Details"))}">${icon("more")}</button>`;
   const fill = it.status === "done" || it.status === "review" ? Math.max(1.5, it.newSize / it.oldSize * 100) : 100;
   const goalPct = g != null && it.status === "waiting" ? Math.min(100, g / it.size * 100) : null;
   const drag = it.status === "done" && S.dragOut && !it.restored ? ` draggable="true" title="Drag it out of the window to WhatsApp, Discord, an email…"` : "";
-  return `<li class="row ${it.status}${SEL === it ? " sel" : ""}" data-id="${it.id}"${drag}>${icon(KIND_IC[it.kind])}
+  // 1.11: a thumbnail to check it is the right file (click: look at it, or open PDF/Office in their program)
+  const dur = it.info && it.info.duration && (it.kind === "video" || it.kind === "audio") ? `<em>${clock(Math.round(it.info.duration))}</em>` : it.kind === "pdf" ? "<em>PDF</em>" : "";
+  const thumb = `<button class="thumb${it.thumb ? " has" : ""} k-${it.kind}" data-act="look" aria-label="${esc(T("Look at this file"))}" title="${esc(T("Look at this file"))}">${it.thumb ? `<img src="${it.thumb}" alt="" draggable="false">` : icon(KIND_IC[it.kind])}${dur}</button>`;
+  return `<li class="row ${it.status}${SEL === it ? " sel" : ""}" data-id="${it.id}"${drag}>${thumb}
     <span class="name"><b>${esc(it.name)}</b><small>${sub}</small></span>
     <span class="sizes">${sizes}</span>
     <span class="row-acts">${acts}</span>
@@ -613,7 +705,8 @@ $("list").onclick = (e) => {
   const it = items.find(i => i.id === +li.dataset.id);
   if (!it) return;
   const act = e.target.closest("[data-act]");
-  if (act && act.dataset.act === "go") { if (SEL === it) SEL = null; run([it]); return; }
+  if (act && (act.dataset.act === "go" || act.dataset.act === "conv")) { if (SEL === it) SEL = null; run([it], act.dataset.act === "conv" ? "CONVERT" : "COMPRESS"); return; }
+  if (act && act.dataset.act === "look") { lookAt(it); return; }
   if (act && act.dataset.act === "more") { if (it.status === "review") reviewSheet(it); else itemSheet(it); return; }
   if (it.status === "waiting" && !running) select(it);
   else if (it.status === "review") reviewSheet(it); else itemSheet(it);
@@ -659,6 +752,7 @@ $("saveAllBtn").onclick = () => saveAllReviews();
 
 // ================================================================== action bar
 function drawAction() {
+  $("goBtn").classList.remove("convert-run");
   const waiting = items.filter(i => i.status === "waiting");
   const reviews = items.filter(i => i.status === "review");
   const bar = $("actionBar"), go = $("goBtn");
@@ -678,6 +772,10 @@ function drawAction() {
     return;
   }
   go.disabled = !waiting.length && !lastRun && !reviews.length;
+  if (outMissing && waiting.length) {
+    $("summary").innerHTML = `<b>${esc(T("Save folder not found"))}</b>${esc(T("Reconnect the disk or choose another folder in Save to."))}`;
+    $("goText").textContent = T("Compress"); go.disabled = true; return;
+  }
   if (!items.length) { $("summary").innerHTML = "<b>Add some files to get started.</b>" + (PHONE ? "" : T("Drop them anywhere in the window{0}", (S.paste ? T(", or press Ctrl+V.") : "."))); $("goText").textContent = T("Compress"); go.disabled = true; return; }
   if (!waiting.length && reviews.length) {
     $("summary").innerHTML = `<b>${reviews.length} ready to check</b>Click a file to compare before and after`;
@@ -694,6 +792,7 @@ function drawAction() {
   const verb = BASE.mode === "CONVERT" ? T("Convert") : T("Compress");
   $("summary").innerHTML = `<b>${waiting.length === 1 ? T("1 file, {0}", human(total)) : T("{0} files, {1}", waiting.length, human(total))}</b>${BASE.mode === "CONVERT" ? T("Format change only") : T("About {0} when done", human(est))}${S.preview ? T(", checked before saving") : ""}`;
   $("goText").textContent = `${verb} ${waiting.length === 1 ? T("1 file") : waiting.length + " files"}`;
+  go.classList.toggle("convert-run", BASE.mode === "CONVERT");
 }
 $("goBtn").onclick = () => {
   if (running) { H.abort(); $("goText").textContent = T("Stopping…"); $("goBtn").disabled = true; return; }
@@ -703,8 +802,10 @@ $("goBtn").onclick = () => {
   if (!waiting.length && lastRun) { H.openFolder(lastRun.compressed || S.outputDir); return; }
   run(waiting);
 };
-function run(list) {
+/** force: "COMPRESS" or "CONVERT" for the row buttons (the file's own mode otherwise). */
+function run(list, force) {
   if (!list.length || running) return;
+  if (!outOk()) { toast(T("The save folder isn't available: choose another one or reconnect the disk."), 4500); return; }
   if (SEL) { SEL = null; BASE.tab = "general"; save(); drawSettings(); }
   allocate();
   running = true; lastRun = null;
@@ -716,6 +817,8 @@ function run(list) {
     const over = { ...(i.over || {}), ...(i.opts || {}) };
     if (i.over && (i.over.targetSize != null || i.over.sizeUnit)) over.targetBytes = targetBytes({ ...BASE, ...i.over });
     if (ALLOC.has(i.id)) { over.mode = "SIZE"; over.targetBytes = Math.round(ALLOC.get(i.id)); }
+    if (force === "CONVERT") over.mode = "CONVERT";
+    else if (force === "COMPRESS" && eff(i).mode === "CONVERT") over.mode = BASE.lastSizeMode === "SIZE" ? "SIZE" : "PERCENT";
     const trim = eff(i).trim && i.trim ? i.trim : null;
     return { id: i.id, path: i.path, name: i.name, size: i.size, kind: i.kind, over, trim };
   }), base);
@@ -738,6 +841,7 @@ H.onFinished((d) => {
   items.forEach(i => { if (i.status === "working") i.status = "waiting"; });
   if (d.crashed) items.forEach(i => { if (i.run && i.status === "waiting") { i.status = "failed"; i.why = { title: T("Not enough memory"), causes: [T("The file is very large (for example a huge photo or PDF) and the engine stopped.")], tips: [T("Close other programs and try again, or process this file on its own.")] }; } });
   drawList();
+  if (d.missing) { items.forEach(i => { if (i.run && i.status === "waiting") i.run = false; }); drawList(); return; }
   const msg = d.crashed ? T("The engine stopped unexpectedly.") : d.stopped ? T("Stopped.") : reviews ? T("{0} ready to check: click each one to compare, then save.", reviews) : lastRun.done ? (lastRun.done === 1 ? T("Done: 1 file, {0} saved.", human(lastRun.saved)) : T("Done: {0} files, {1} saved.", lastRun.done, human(lastRun.saved))) : T("Finished.");
   toast(msg, 3600);
   if (pendingUpdate) setTimeout(() => desktopUpdate(pendingUpdate), 2500);
@@ -1129,11 +1233,12 @@ if (PHONE) {
   $("emptySub").textContent = T("Or use Share → FileCompressor from the Gallery, WhatsApp or Files. Nothing leaves this phone.");
 }
 drawPresets();
-applyTheme();
+setSkin(skinOf());
 drawSettings();
 drawList();
 save();
 drawPermission();
+checkOut();
 if (S.explorerMenu && H.explorerMenu) H.explorerMenu(true);   // keeps the right-click entry pointing to this folder
 window.__gfc = {
   S, items: () => items, addFiles, run, setTheme,

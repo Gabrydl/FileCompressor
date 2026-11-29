@@ -532,3 +532,18 @@
 532|Kaugalingong moabli pag-usab ang FileCompressor sulod sa pipila ka segundos.
 533|Kulang ang pipila ka file sa programa
 534|Padagana ang Setup.exe gikan sa folder sa FileCompressor ug pilia ang Repair.
+535|Porsiyento sa orihinal nga gidak-on
+536|I-convert kini nga file lang
+537|Wala ang folder sa pag-save: pili og lain o ikonektar pag-usab ang disk.
+538|Wala makit-i kini nga folder: ikonektar pag-usab ang disk o pili og laing folder. Walay i-compress hangtod niadto.
+539|Wala makit-i ang folder sa pag-save
+540|Ikonektar pag-usab ang disk o pili og laing folder sa I-save sa.
+541|Tan-awa kini nga file
+542|Dili maablihan: {0}
+543|Dili maablihan.
+544|Dili ma-play dinhi kini nga format. Gamita ang Ablihi gamit ang… aron tan-awon kini sa laing programa.
+545|Ablihi gamit ang…
+546|Skin
+547|Classic
+548|Stealth carbon
+549|Neon

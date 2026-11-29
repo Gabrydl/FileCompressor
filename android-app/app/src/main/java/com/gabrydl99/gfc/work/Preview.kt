@@ -22,6 +22,43 @@ object Preview {
 
     private fun pfdOf(f: File) = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
 
+    /** 1.11: a small picture of a file still in the list (photo, first PDF page, a video frame); empty for the rest. */
+    fun thumb(j: JSONObject): JSONObject {
+        val item = Engine.item(j.optInt("id")) ?: return JSONObject()
+        return try {
+            val f = Engine.readable(item)
+            val out = File(dir, "thumb-${item.id}-${System.currentTimeMillis()}." + (if (item.kind == "VIDEO") "jpg" else "png"))
+            when (item.kind) {
+                "IMAGE" -> { Images.previewPng(f, out, 200, Ctx(item, dir, false)); JSONObject().put("url", share(out)) }
+                "PDF" -> { pfdOf(f).use { Pdf.renderPage(it, 0, 200, out) }; JSONObject().put("url", share(out)) }
+                "VIDEO" -> {
+                    val d = Media.inspect(f).optDouble("duration", 0.0).takeIf { !it.isNaN() && it > 0 } ?: 0.0
+                    Media.frame(f, minOf(30.0, d * 0.1), out, 320)
+                    JSONObject().put("url", share(out))
+                }
+                else -> JSONObject()
+            }
+        } catch (e: Throwable) { JSONObject() }
+    }
+
+    /** 1.11: what a thumbnail opens: a big picture, the video or audio to play, or the file for the phone's own app (PDF, Office). */
+    fun look(j: JSONObject): JSONObject {
+        val item = Engine.item(j.optInt("id")) ?: return JSONObject().put("type", "none")
+        return try {
+            val f = Engine.readable(item)
+            when (item.kind) {
+                "IMAGE" -> {
+                    val out = File(dir, "look-${item.id}-${System.currentTimeMillis()}.png")
+                    Images.previewPng(f, out, 2000, Ctx(item, dir, false))
+                    JSONObject().put("type", "image").put("url", share(out))
+                }
+                "VIDEO" -> JSONObject().put("type", "video").put("url", share(f))
+                "AUDIO" -> JSONObject().put("type", "audio").put("url", share(f))
+                else -> JSONObject().put("type", "open").put("path", f.absolutePath)
+            }
+        } catch (e: Throwable) { JSONObject().put("type", "none").put("error", e.message ?: e.javaClass.simpleName) }
+    }
+
     /** [it] is the page's file (id, kind, held/out); [page] is the PDF page to show. */
     fun make(j: JSONObject, page: Int): JSONObject {
         val item = Engine.item(j.optInt("id")) ?: return JSONObject().put("type", "none").put("error", "not in the list")

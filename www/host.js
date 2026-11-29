@@ -164,6 +164,14 @@
     clear: function () { op(12); },
     setTheme: function (t, dark) { op(10, dark ? "1" : "0"); },
     preview: function (it, page) { return call("preview", { item: it, page: page || 0 }).then(function (r) { return r || { type: "none" }; }); },
+    thumb: function (it) { return call("thumb", { id: it.id }).then(function (r) { return r && r.url ? r.url : null; }); },
+    look: function (it) {
+      return call("look", { id: it.id }).then(function (r) {
+        r = r || { type: "none" };
+        if (r.type === "open" && r.path) { op(7, r.path); return { type: "opened" }; }
+        return r;
+      });
+    },
     reviewSave: function (it, S) { return call("reviewSave", { id: it.id, settings: S }); },
     reviewDiscard: function (held) { return call("reviewDiscard", held || ""); },
     history: function () { return call("history").then(function (r) { return Array.isArray(r) ? r : []; }); },

@@ -532,3 +532,18 @@
 532|FileCompressor se vuelve a abrir solo en unos segundos.
 533|Faltan algunos archivos del programa
 534|Ejecuta Setup.exe desde la carpeta de FileCompressor y elige Reparar.
+535|Porcentaje del tamaño original
+536|Convertir solo este archivo
+537|La carpeta de guardado no está disponible: elige otra o vuelve a conectar el disco.
+538|No se encuentra esta carpeta: vuelve a conectar el disco o elige otra carpeta. Hasta entonces no se comprime nada.
+539|Carpeta de guardado no encontrada
+540|Vuelve a conectar el disco o elige otra carpeta en Guardar en.
+541|Ver este archivo
+542|No se puede abrir: {0}
+543|No se puede abrir.
+544|Este formato no se puede reproducir aquí. Usa Abrir con… para verlo en otro programa.
+545|Abrir con…
+546|Aspecto
+547|Clásico
+548|Stealth carbon
+549|Neon
