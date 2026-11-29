@@ -510,3 +510,25 @@
 510|, mga {0} aron magpabilin sa kinatibuk-an
 511|Gidak-on para niini nga file lang. Biyai nga blangko aron gamiton ang setting sa tuo.
 512|Gidak-on para niini nga file lang
+513|Mga setting para niini nga file lang
+514|I-compress kini nga file lang
+515|Mga detalye
+516|Dili suportado ang mga {0} nga file
+517|Wala mailhi nga format, walay extension
+518|ug {0} pa
+519|Dili madugang kini nga file
+520|Dili madugang ang {0} ka file
+521|Ang FileCompressor mogana sa video, audio, litrato, PDF ug mga file sa Word, Excel ug PowerPoint.
+522|Anaa na ang FileCompressor {0}
+523|Naa kay bersyon {0}. Kini ang portable nga bersyon: i-download ang bag-ong zip ug i-unzip kini sa ibabaw niini nga folder; magpabilin ang imong mga setting.
+524|Naa kay bersyon {0}. Ma-download kini sulod sa usa ka minuto, kaugalingong mo-install ug kaugalingong moabli pag-usab ang FileCompressor. Magpabilin ang imong mga setting.
+525|I-download
+526|I-update karon
+527|Gi-download ang update
+528|Dili ma-download ang update. Sulayi pag-usab unya.
+529|Gi-install ang update
+530|Mosira na ang FileCompressor ug kaugalingong moabli pag-usab sulod sa mga 30 segundos. Wala kay kinahanglan buhaton.
+531|Gi-install ang update…
+532|Kaugalingong moabli pag-usab ang FileCompressor sulod sa pipila ka segundos.
+533|Kulang ang pipila ka file sa programa
+534|Padagana ang Setup.exe gikan sa folder sa FileCompressor ug pilia ang Repair.

@@ -37,4 +37,8 @@ contextBridge.exposeInMainWorld("Desktop", {
   setLang: (c) => ipcRenderer.sendSync("lang-set", c),
   log: (level, msg) => ipcRenderer.send("log", level, String(msg)),
   openLog: () => ipcRenderer.send("open-log"),
+  // 1.10.0: updates asked and shown inside the app
+  onUpdate: (cb) => ipcRenderer.on("update", (_e, u) => cb(u)),
+  onUpdateProgress: (cb) => ipcRenderer.on("update-progress", (_e, f) => cb(f)),
+  installUpdate: () => ipcRenderer.invoke("update-install"),
 });

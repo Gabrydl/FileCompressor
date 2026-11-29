@@ -510,3 +510,25 @@
 510|, oko {0} da ostane u ukupnom ograničenju
 511|Veličina samo za ovu datoteku. Ostavi prazno za podešavanje desno.
 512|Veličina samo za ovu datoteku
+513|Podešavanja samo za ovu datoteku
+514|Komprimuj samo ovu datoteku
+515|Detalji
+516|Datoteke {0} nijesu podržane
+517|Nepoznat format, bez ekstenzije
+518|i još {0}
+519|Ova datoteka se ne može dodati
+520|{0} datoteka se ne može dodati
+521|FileCompressor radi sa videima, zvukom, fotografijama, PDF-om i datotekama Word, Excel i PowerPoint.
+522|Dostupan je FileCompressor {0}
+523|Imaš verziju {0}. Ovo je prenosiva verzija: preuzmi novi zip i raspakuj ga preko ovog foldera; podešavanja ostaju.
+524|Imaš verziju {0}. Preuzima se za minut, instalira se sam i FileCompressor se sam ponovo otvara. Podešavanja ostaju.
+525|Preuzmi
+526|Ažuriraj sada
+527|Preuzimanje ažuriranja
+528|Ažuriranje nije moglo da se preuzme. Pokušaj kasnije.
+529|Instaliranje ažuriranja
+530|FileCompressor se sada zatvara i sam se ponovo otvara za otprilike 30 sekundi. Ne moraš ništa da radiš.
+531|Instaliranje ažuriranja…
+532|FileCompressor se sam ponovo otvara za nekoliko sekundi.
+533|Nedostaju neke datoteke programa
+534|Pokreni Setup.exe iz foldera FileCompressor i izaberi Popravi.

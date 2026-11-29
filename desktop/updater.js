@@ -1,8 +1,8 @@
-// Auto-update for the installed Windows app. Runs in the main process, as soon as the app opens.
-// 1. asks GitHub for the latest release, 2. if it is newer asks the user, 3. downloads the new Setup with a progress bar,
-// 4. runs it silently: it closes the app, installs over it (settings are kept) and opens it again.
-// Every failure (offline, rate limit...) is silent: the app just opens normally.
-const { app, dialog, BrowserWindow } = require("electron");
+// Auto-update for the Windows app. Runs in the main process, as soon as the page is ready.
+// 1. asks GitHub for the latest release, 2. if it is newer the page asks the user (inside the app), 3. downloads the new
+// Setup with a progress bar in the page, 4. runs it silently: it closes the app, installs over it (settings are kept) and
+// opens it again. The portable version only gets a link to the new zip. Every failure (offline, rate limit...) is silent.
+const { app, BrowserWindow } = require("electron");
 const https = require("https");
 const fs = require("fs");
 const os = require("os");
@@ -54,38 +54,45 @@ function download(url, dest, onProgress, hops = 0) {
 
 
 /**
- * opts: { repo: "owner/Name", asset: "Name-Setup.exe", name: "Name", getWin: () => BrowserWindow|null }
+ * 1.10: the question and the progress are shown inside the app (main.js sends them to the page), no Windows dialog.
+ * check() -> { version, current, portable, page, url } or null. Every failure (offline, rate limit...) is silent.
+ * opts: { repo: "owner/Name", asset: "Name-Setup.exe", name: "Name" }
  */
-async function start(opts) {
-  if (!app.isPackaged || process.platform !== "win32" || !opts.repo) return;
+const FLAG = (name) => path.join(os.tmpdir(), `${name}-updating.flag`);
+// installed with the Setup (it leaves "Uninstall Name.exe" next to the program) or the portable folder
+const isPortable = (name) => !fs.existsSync(path.join(path.dirname(app.getPath("exe")), `Uninstall ${name}.exe`));
+
+async function check(opts) {
+  if (!app.isPackaged || process.platform !== "win32" || !opts.repo) return null;
   try {
     const rel = await getJson(`https://api.github.com/repos/${opts.repo}/releases/latest`);
     const asset = (rel.assets || []).find((a) => a.name.toLowerCase() === opts.asset.toLowerCase());
     const current = app.getVersion();
-    if (!asset || !isNewer(rel.tag_name, current)) return;
-
-    const win = opts.getWin ? opts.getWin() : null;
-    const latest = tuple(rel.tag_name).join(".");
-    const r = await dialog.showMessageBox(win || undefined, {
-      type: "info", title: opts.name, defaultId: 0, cancelId: 1, noLink: true,
-      buttons: ["Update now", "Later"],
-      message: `${opts.name} ${latest} is available`,
-      detail: `You have version ${current}. The update downloads in a minute, installs by itself and the app opens again. Your settings are kept.`,
-    });
-    if (r.response !== 0) return;
-
-    const setup = path.join(os.tmpdir(), `${opts.name}-Setup-${latest}.exe`);
-    const setBar = (f) => { const w = opts.getWin && opts.getWin(); if (w && !w.isDestroyed()) { w.setProgressBar(f); w.setTitle(`${opts.name} - downloading update ${Math.round(Math.max(f, 0) * 100)}%`); } };
-    await download(asset.browser_download_url, setup + ".part", setBar);
-    fs.renameSync(setup + ".part", setup);
-    setBar(-1);
-    spawn(setup, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], { detached: true, stdio: "ignore" }).unref();
-    for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch (_) { /* */ } }
-    app.exit(0);
-  } catch (e) {
-    const w = opts.getWin && opts.getWin();
-    if (w && !w.isDestroyed()) { w.setProgressBar(-1); w.setTitle(opts.name); }
-  }
+    if (!asset || !isNewer(rel.tag_name, current)) return null;
+    return { version: tuple(rel.tag_name).join("."), current, portable: isPortable(opts.name), page: rel.html_url || `https://github.com/${opts.repo}/releases/latest`, url: asset.browser_download_url };
+  } catch (_) { return null; }
 }
 
-module.exports = { start };
+/**
+ * Downloads the new Setup (onProgress 0..1), then onInstalling(), then runs it silently: it closes the app, installs over it
+ * (settings are kept) and opens it again. A flag file in TEMP tells a FileCompressor opened meanwhile to wait instead of starting.
+ */
+async function install(opts, info, onProgress, onInstalling) {
+  const setup = path.join(os.tmpdir(), `${opts.name}-Setup-${info.version}.exe`);
+  await download(info.url, setup + ".part", onProgress);
+  fs.renameSync(setup + ".part", setup);
+  onProgress(1);
+  if (onInstalling) onInstalling();
+  await new Promise((r) => setTimeout(r, 1800));   // the page shows "installing, it opens again by itself"
+  try { fs.writeFileSync(FLAG(opts.name), String(Date.now())); } catch (_) { /* */ }
+  spawn(setup, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], { detached: true, stdio: "ignore" }).unref();
+  for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch (_) { /* */ } }
+  app.exit(0);
+}
+
+/** True while an update is being installed (the installer removes the flag right before opening the app again). */
+function installing(name) {
+  try { return Date.now() - fs.statSync(FLAG(name)).mtimeMs < 4 * 60 * 1000; } catch (_) { return false; }
+}
+
+module.exports = { check, install, installing, FLAG };

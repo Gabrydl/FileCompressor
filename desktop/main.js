@@ -5,10 +5,15 @@ const fs = require("fs");
 const os = require("os");
 const { execFile } = require("child_process");
 const { pathToFileURL } = require("url");
-const { expand, inspect, finalize, restore, PREVIEW_ROOT, ALL_EXT } = require("./engine/index");
-const media = require("./engine/media");
-const image = require("./engine/image");
-const pdf = require("./engine/pdf");
+const updater = require("./updater");
+// the engine; if its files are missing (an update or a repair still copying them) the app says so instead of crashing
+let expand, inspect, finalize, restore, PREVIEW_ROOT, ALL_EXT, media, image, pdf, engineError = null;
+try {
+  ({ expand, inspect, finalize, restore, PREVIEW_ROOT, ALL_EXT } = require("./engine/index"));
+  media = require("./engine/media");
+  image = require("./engine/image");
+  pdf = require("./engine/pdf");
+} catch (e) { engineError = e; }
 
 const WWW = path.join(__dirname, "www");
 const exeDir = app.isPackaged ? path.dirname(app.getPath("exe")) : __dirname;
@@ -20,10 +25,45 @@ const FFMPEG = app.isPackaged
 function writable(dir) { try { fs.mkdirSync(dir, { recursive: true }); fs.accessSync(dir, fs.constants.W_OK); return true; } catch (_) { return false; } }
 if (app.isPackaged && writable(path.join(exeDir, "data"))) app.setPath("userData", path.join(exeDir, "data"));
 // languages (www/locales) and the log file FileCompressor.log in the program folder
-const L = require("./i18n_main");
+let L;
+try { L = require("./i18n_main"); } catch (e) {
+  // files still being copied by an update or a repair: plain English and no log, the window below explains
+  L = { init() {}, T: (t, ...a) => String(t).replace(/\{(\d+)\}/g, (_m, k) => a[k]), startLog() {}, log() {}, watchWindow() {}, getLang: () => "en", setLang() {}, CODES: [], logFile: () => "" };
+  if (!engineError) engineError = e;
+}
 const { T } = L;
 L.init(WWW, exeDir);
 L.startLog("FileCompressor", exeDir);
+
+// ------------------------------------------------------------------ 1.10: opened while an update is installing, or files missing
+/** A small window in the app's style (no Windows dialog), built inline so it needs none of the program files. */
+function infoWindow(title, text, closeWhen) {
+  app.whenReady().then(() => {
+    const dark = nativeTheme.shouldUseDarkColors;
+    const w = new BrowserWindow({ width: 440, height: 190, resizable: false, minimizable: false, maximizable: false, frame: false, show: false,
+      backgroundColor: dark ? "#16181d" : "#ffffff", alwaysOnTop: true, skipTaskbar: false, title: "FileCompressor" });
+    const esc = (t) => String(t).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;font:14px 'Segoe UI',system-ui,sans-serif;background:${dark ? "#16181d" : "#fff"};color:${dark ? "#e8eaed" : "#16181d"};-webkit-app-region:drag;user-select:none">
+      <div style="padding:26px 28px"><div style="display:flex;align-items:center;gap:12px"><div style="width:22px;height:22px;border-radius:50%;border:3px solid #4f7cff;border-top-color:transparent;animation:s 1s linear infinite"></div>
+      <b style="font-size:16px">${esc(title)}</b></div><p style="margin:14px 0 0;line-height:1.45;opacity:.8">${esc(text)}</p></div>
+      <style>@keyframes s{to{transform:rotate(360deg)}}</style></body>`;
+    w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
+    w.once("ready-to-show", () => w.show());
+    const started = Date.now();
+    const t = setInterval(() => { if (closeWhen() || Date.now() - started > 4 * 60 * 1000) { clearInterval(t); app.exit(0); } }, 1000);
+  });
+}
+const tr = (s) => { try { return T(s); } catch (_) { return s; } };
+if (updater.installing("FileCompressor")) {
+  // the installer opens FileCompressor again by itself when it has finished: this copy just waits and closes
+  infoWindow(tr("Installing the update…"), tr("FileCompressor opens again by itself in a few seconds."), () => !updater.installing("FileCompressor"));
+  return;
+}
+if (engineError) {
+  L.log("error", "program files missing: " + (engineError.message || engineError));
+  infoWindow(tr("Some program files are missing"), tr("Run Setup.exe from the FileCompressor folder and choose Repair."), () => false);
+  return;
+}
 function defaultOutDir() {
   // results go in a Compressed folder next to the program, as before; elsewhere if that place is read-only
   if (app.isPackaged && writable(exeDir)) return path.join(exeDir, "Compressed");
@@ -106,8 +146,6 @@ else {
     pendingPaths = argPaths(process.argv);
     fs.rm(PREVIEW_ROOT, { recursive: true, force: true }, () => {});
     createWindow();
-    // checks GitHub for a newer version as soon as the app opens
-    require("./updater").start({ repo: "Gabrydl/FileCompressor", asset: "FileCompressor-Setup.exe", name: "FileCompressor", getWin: () => win });
   });
   app.on("window-all-closed", () => app.quit());
 }
@@ -180,7 +218,37 @@ ipcMain.on("lang-get", (e) => { e.returnValue = L.getLang(); });
 ipcMain.on("lang-set", (e, c) => { e.returnValue = L.setLang(c); L.log("info", "language: " + c); });
 ipcMain.on("log", (_e, level, msg) => L.log(level === "error" ? "error" : "info", "page: " + msg));
 ipcMain.on("open-log", () => { const f = L.logFile(); if (f && fs.existsSync(f)) shell.openPath(f); });
-ipcMain.on("ready", () => { readyForFiles = true; if (pendingPaths.length && win) win.webContents.send("open-paths", pendingPaths); pendingPaths = []; });
+// ------------------------------------------------------------------ updates (1.10: asked and shown inside the page)
+const UPD = { repo: "Gabrydl/FileCompressor", asset: "FileCompressor-Setup.exe", name: "FileCompressor" };
+let updateInfo = null, updateChecked = false;
+function checkUpdate() {
+  if (updateChecked) return;
+  updateChecked = true;
+  updater.check(UPD).then((u) => {
+    if (!u || !win) return;
+    updateInfo = u;
+    L.log("info", `update available: ${u.version}${u.portable ? " (portable)" : ""}`);
+    win.webContents.send("update", { version: u.version, current: u.current, portable: u.portable });
+  }).catch(() => {});
+}
+ipcMain.handle("update-install", async () => {
+  if (!updateInfo) return false;
+  if (updateInfo.portable) { shell.openExternal(updateInfo.page); return "page"; }
+  if (worker) return false;
+  try {
+    let last = -1;
+    await updater.install(UPD, updateInfo, (f) => {
+      const p = Math.round(f * 100);
+      if (p !== last && win) { last = p; win.webContents.send("update-progress", f); win.setProgressBar(f >= 1 ? -1 : f); }
+    }, () => { L.log("info", `installing update ${updateInfo.version}`); if (win) win.webContents.send("update-progress", 2); });
+    return true;
+  } catch (e) {
+    L.log("error", "update download failed: " + (e.message || e));
+    if (win) win.setProgressBar(-1);
+    return false;
+  }
+});
+ipcMain.on("ready", () => { readyForFiles = true; setTimeout(checkUpdate, 1500); if (pendingPaths.length && win) win.webContents.send("open-paths", pendingPaths); pendingPaths = []; });
 
 // ------------------------------------------------------------------ history (data/history.json next to the program)
 const histFile = () => path.join(app.getPath("userData"), "history.json");

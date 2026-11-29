@@ -510,3 +510,25 @@
 510|, asi {0}, aby se vešel do celku
 511|Velikost jen pro tento soubor. Nechte prázdné pro nastavení vpravo.
 512|Velikost jen pro tento soubor
+513|Nastavení jen pro tento soubor
+514|Komprimovat jen tento soubor
+515|Podrobnosti
+516|Soubory {0} nejsou podporovány
+517|Neznámý formát, bez přípony
+518|a {0} dalších
+519|Tento soubor nelze přidat
+520|{0} souborů nelze přidat
+521|FileCompressor pracuje s videi, zvukem, fotkami, PDF a soubory Word, Excel a PowerPoint.
+522|Je k dispozici FileCompressor {0}
+523|Máte verzi {0}. Toto je přenosná verze: stáhněte nový zip a rozbalte ho přes tuto složku; nastavení zůstane.
+524|Máte verzi {0}. Stáhne se za minutu, nainstaluje se sama a FileCompressor se sám znovu otevře. Nastavení zůstane.
+525|Stáhnout
+526|Aktualizovat teď
+527|Stahování aktualizace
+528|Aktualizaci se nepodařilo stáhnout. Zkuste to později.
+529|Instalace aktualizace
+530|FileCompressor se teď zavře a asi za 30 sekund se sám znovu otevře. Nemusíte nic dělat.
+531|Instalace aktualizace…
+532|FileCompressor se za pár sekund sám znovu otevře.
+533|Chybí některé soubory programu
+534|Spusťte Setup.exe ze složky FileCompressor a zvolte Opravit.

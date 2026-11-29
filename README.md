@@ -12,9 +12,14 @@ Make videos, photos, PDFs, audio and Office files smaller (or convert them), off
 If Windows shows "Windows protected your PC", click **More info › Run anyway** (the app isn't signed with a paid certificate).
 Phone: `android/FileCompressor.apk` is in the same ZIP.
 
+**Portable version** (nothing to install): in the latest release download `FileCompressor-Portable.zip`, unzip it anywhere and open
+`FileCompressor.exe`. Settings and history stay in its `data` folder.
+
 ## Updates
-Both apps check the latest release every time they open. On Windows **Update now** downloads the new version, replaces the program
-files (the `data` folder with settings and history is kept) and restarts. On the phone the new APK is downloaded to install over the old one.
+Both apps check the latest release every time they open and ask inside the app. On Windows **Update now** downloads the new version
+(progress shown in the app), replaces the program files (the `data` folder with settings and history is kept) and opens the app
+again by itself. Opened by hand meanwhile, it just says the update is installing and waits. The portable version gets a link to the
+new zip. On the phone the new APK is downloaded to install over the old one.
 
 ## Source
 One program: the same interface (`www/`) runs on Windows and on the phone; only the engine underneath changes.

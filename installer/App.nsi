@@ -192,6 +192,10 @@ Section "Install"
   ; close the running app first
   nsExec::Exec '"$SYSDIR\taskkill.exe" /f /im ${EXE}'
   Sleep 800
+  ; while the files are replaced, a FileCompressor opened by hand shows "installing the update" and waits (see main.js)
+  FileOpen $0 "$TEMP\${APP}-updating.flag" w
+  FileWrite $0 "setup"
+  FileClose $0
   SetOutPath "$INSTDIR"
   ; the program files are replaced completely (Repair puts back anything broken or missing); settings live in "data"
   RMDir /r "$INSTDIR\resources"
@@ -228,6 +232,7 @@ Section "Install"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   WriteRegDWORD HKCU "${UNKEY}" "EstimatedSize" "$0"
 
+  Delete "$TEMP\${APP}-updating.flag"
   ; silent update started from inside the app: open it again
   ${If} ${Silent}
     Exec '"$INSTDIR\${EXE}"'

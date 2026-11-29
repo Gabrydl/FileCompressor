@@ -185,7 +185,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px va
 
 .list { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--r-l); box-shadow: var(--shadow-1); overflow: hidden; }
 .files:not(.has) .list { display: none; }
-.row { display: grid; grid-template-columns: 22px 1fr auto; column-gap: 12px; row-gap: 7px; align-items: center; padding: 12px 14px 13px; position: relative;
+.row { display: grid; grid-template-columns: 22px 1fr auto auto; column-gap: 12px; row-gap: 7px; align-items: center; padding: 12px 14px 13px; position: relative;
   cursor: pointer; transition: background var(--t-fast); animation: row-in .32s var(--ease) both; }
 .row + .row::before { content: ""; position: absolute; left: 48px; right: 0; top: 0; height: 1px; background: var(--line); }
 .row:active { background: var(--press); }
@@ -202,7 +202,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px va
   background: var(--ok-tint); color: var(--ok); }
 .row .status-ic { width: 16px; height: 16px; display: inline-block; vertical-align: -3px; margin-right: 3px; }
 /* the shrink bar: full track = the original, fill = what is left */
-.shrink { grid-column: 2 / 4; height: 6px; border-radius: 3px; background: var(--sunk); position: relative; overflow: hidden; }
+.shrink { grid-column: 2 / 5; height: 6px; border-radius: 3px; background: var(--sunk); position: relative; overflow: hidden; }
 .shrink .fill { position: absolute; inset: 0 auto 0 0; width: 100%; border-radius: 3px; background: var(--accent-tint2);
   transition: width .9s var(--ease); }
 .shrink .goal { position: absolute; top: -1px; bottom: -1px; width: 2px; margin-left: -1px; background: var(--accent); border-radius: 1px; opacity: .55;
@@ -264,7 +264,7 @@ input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px va
 /* narrow screens: a finished row shows its sizes on their own line, so the name keeps its room */
 @media (max-width: 560px) {
   .row.done .name, .row.review .name { grid-column: 2 / 4; }
-  .row.done .sizes, .row.review .sizes { grid-column: 2 / 4; text-align: left; margin-top: -4px; }
+  .row.done .sizes, .row.review .sizes { grid-column: 2 / 5; grid-row: 2; text-align: left; margin-top: -4px; }
   .folder-path { white-space: normal; direction: ltr; overflow-wrap: anywhere; }
 }
 
@@ -470,7 +470,34 @@ input.bad { border-color: var(--bad); }
 @media (max-width: 560px) {
   .files-head { flex-wrap: wrap; }
   .total-cap { order: 3; width: 100%; margin-left: 0; }
-  .own-size input { width: 58px; }
+  .own-size input { width: 64px; }
   .row.waiting .name { grid-column: 2 / 4; }
-  .row.waiting .sizes { grid-column: 2 / 4; text-align: left; margin-top: -2px; }
+  .row.waiting .sizes { grid-column: 2 / 5; grid-row: 2; text-align: left; margin-top: -2px; }
 }
+
+/* ------------------------------------------------------------ 1.10: compress one file, the ... button, the clicked file */
+.row .name { grid-row: 1; }
+.row-acts { grid-column: 4; grid-row: 1; display: flex; align-items: center; gap: 4px; }
+.row .sizes { grid-column: 3; grid-row: 1; margin-right: 4px; }
+.row-acts .one-go { height: 30px; padding: 0 12px; font-size: 13px; min-width: 0; }
+.row-acts .row-more { width: 32px; height: 32px; color: var(--text3); }
+.row-acts .row-more .ic { width: 18px; height: 18px; }
+@media (hover: hover) { .row-acts .row-more:hover { color: var(--text); } }
+.row.sel { background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent); }
+.row.sel > .ic { color: var(--accent-text); }
+.sel-banner { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: var(--r-l);
+  background: var(--accent-tint); box-shadow: inset 0 0 0 1.5px var(--accent); animation: fade-in var(--t-slow) var(--ease) both; }
+.sel-banner.hidden { display: none; }
+.sel-banner > .ic { color: var(--accent-text); width: 18px; height: 18px; flex: none; }
+.sel-banner .sel-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sel-banner small { font-size: 12px; color: var(--accent-text); font-weight: 600; }
+.sel-banner b { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sel-banner .btn { flex: none; }
+.bad-list { list-style: none; padding: 0 !important; margin: 4px 0 10px !important; display: flex; flex-direction: column; gap: 6px; }
+.bad-list li { display: flex; flex-direction: column; padding: 8px 12px; border-radius: var(--r-m); background: var(--bad-tint); }
+.bad-list b { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+.bad-list small { font-size: 12.5px; color: var(--bad); }
+.upd-bar { height: 8px; border-radius: 4px; background: var(--sunk); overflow: hidden; margin: 6px 0 4px; }
+.upd-bar div { height: 100%; width: 0; background: var(--accent); border-radius: 4px; transition: width .3s var(--ease); }
+.upd-bar div.busy { animation: upd-pulse 1.2s ease-in-out infinite; }
+@keyframes upd-pulse { 50% { opacity: .45; } }

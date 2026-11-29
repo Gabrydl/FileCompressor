@@ -76,6 +76,12 @@ jobs:
           MSYS_NO_PATHCONV=1 "$MAKENSIS" -V2 "-DAPP=$APP" "-DVERSION=${{ steps.ver.outputs.v }}" "-DUNGUID={3F6B9D21-7C4E-4A8B-B1D5-9E0C2A6F4B73}_is1" "-DSRC=$(cygpath -w "$PWD/out/$APP")" "-DOUT=$(cygpath -w "$PWD/dist-installer/$APP-Setup.exe")" installer/App.nsi
           [ -f "dist-installer/$APP-Setup.exe" ] || exit 1
 
+      - name: Portable version (opens from its own folder, nothing to install)
+        run: |
+          cd out && 7z a -tzip -mx=7 "../dist-installer/$APP-Portable.zip" "$APP" > /dev/null && cd ..
+          [ -f "dist-installer/$APP-Portable.zip" ] || exit 1
+          ls -l dist-installer
+
       - name: Setup.exe + parts for "Code > Download ZIP" (GitHub refuses files over 100 MB)
         run: |
           mkdir -p friends
@@ -93,6 +99,7 @@ jobs:
           name: installers
           path: |
             dist-installer/FileCompressor-Setup.exe
+            dist-installer/FileCompressor-Portable.zip
             friends/
           retention-days: 3
 
@@ -139,9 +146,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="v${{ steps.ver.outputs.v }}"
-          FILES=("${{ runner.temp }}/installers/dist-installer/$APP-Setup.exe")
-          [ -f "android/$APP.apk" ] && FILES+=("android/$APP.apk")
+          FILES=("${{ runner.temp }}/installers/dist-installer/$APP-Setup.exe" "${{ runner.temp }}/installers/dist-installer/$APP-Portable.zip")
+          # the phone app only when the signed APK in android/ is this same version (android/apk-version.txt), so phones
+          # are never offered an "update" that is really the older APK
+          if [ -f "android/$APP.apk" ] && [ "$(tr -d '[:space:]' < android/apk-version.txt 2>/dev/null)" = "${{ steps.ver.outputs.v }}" ]; then FILES+=("android/$APP.apk"); fi
           if gh release view "$TAG" > /dev/null 2>&1; then gh release delete "$TAG" --cleanup-tag --yes; fi
           # the tag points to the commit without Setup.exe, so old installers don't stay in the repository through tags
           gh release create "$TAG" "${FILES[@]}" --target "${{ steps.repo.outputs.clean }}" --title "$APP $TAG" --latest \
-            --notes "**$APP-Setup.exe**: Windows installer (no admin needed). **$APP.apk**: phone app. Installed apps update themselves when opened."
+            --notes "**$APP-Setup.exe**: Windows installer (no admin needed). **$APP-Portable.zip**: portable Windows version, unzip and open $APP.exe, nothing to install. **$APP.apk**: phone app. Installed apps update themselves when opened."

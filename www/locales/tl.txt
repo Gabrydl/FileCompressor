@@ -510,3 +510,25 @@
 510|, mga {0} para manatili sa kabuuan
 511|Laki para sa file na ito lang. Iwanang blangko para gamitin ang setting sa kanan.
 512|Laki para sa file na ito lang
+513|Mga setting para sa file na ito lang
+514|I-compress ang file na ito lang
+515|Mga detalye
+516|Hindi suportado ang mga {0} na file
+517|Hindi kilalang format, walang extension
+518|at {0} pa
+519|Hindi maidaragdag ang file na ito
+520|Hindi maidaragdag ang {0} file
+521|Gumagana ang FileCompressor sa video, audio, larawan, PDF at mga file ng Word, Excel at PowerPoint.
+522|Available na ang FileCompressor {0}
+523|Nasa bersyon {0} ka. Ito ang portable na bersyon: i-download ang bagong zip at i-unzip ito sa folder na ito; mananatili ang iyong mga setting.
+524|Nasa bersyon {0} ka. Mada-download ito sa loob ng isang minuto, kusang mag-i-install at kusang magbubukas muli ang FileCompressor. Mananatili ang iyong mga setting.
+525|I-download
+526|I-update ngayon
+527|Dina-download ang update
+528|Hindi ma-download ang update. Subukan ulit mamaya.
+529|Ini-install ang update
+530|Magsasara na ang FileCompressor at kusang magbubukas muli sa loob ng mga 30 segundo. Wala kang kailangang gawin.
+531|Ini-install ang update…
+532|Kusang magbubukas muli ang FileCompressor sa ilang segundo.
+533|May ilang file ng programa na nawawala
+534|Patakbuhin ang Setup.exe mula sa folder ng FileCompressor at piliin ang Repair.

@@ -510,3 +510,25 @@
 510|, około {0}, by zmieścić się w sumie
 511|Rozmiar tylko dla tego pliku. Zostaw puste, by użyć ustawienia po prawej.
 512|Rozmiar tylko dla tego pliku
+513|Ustawienia tylko dla tego pliku
+514|Skompresuj tylko ten plik
+515|Szczegóły
+516|Pliki {0} nie są obsługiwane
+517|Nieznany format, brak rozszerzenia
+518|i {0} więcej
+519|Tego pliku nie można dodać
+520|Nie można dodać {0} plików
+521|FileCompressor obsługuje filmy, audio, zdjęcia, PDF oraz pliki Word, Excel i PowerPoint.
+522|Dostępny jest FileCompressor {0}
+523|Masz wersję {0}. To wersja przenośna: pobierz nowy zip i rozpakuj go do tego folderu; ustawienia zostaną.
+524|Masz wersję {0}. Pobierze się w minutę, zainstaluje sama, a FileCompressor sam otworzy się ponownie. Ustawienia zostaną.
+525|Pobierz
+526|Aktualizuj teraz
+527|Pobieranie aktualizacji
+528|Nie udało się pobrać aktualizacji. Spróbuj później.
+529|Instalowanie aktualizacji
+530|FileCompressor zamknie się teraz i sam otworzy ponownie za około 30 sekund. Nie musisz nic robić.
+531|Instalowanie aktualizacji…
+532|FileCompressor sam otworzy się ponownie za kilka sekund.
+533|Brakuje niektórych plików programu
+534|Uruchom Setup.exe z folderu FileCompressor i wybierz Napraw.

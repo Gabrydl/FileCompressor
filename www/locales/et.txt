@@ -510,3 +510,25 @@
 510|, umbes {0}, et jääda kogusumma piiresse
 511|Suurus ainult selle faili jaoks. Jäta tühjaks, et kasutada paremal olevat seadet.
 512|Suurus ainult selle faili jaoks
+513|Seaded ainult selle faili jaoks
+514|Tihenda ainult see fail
+515|Üksikasjad
+516|{0}-faile ei toetata
+517|Tundmatu vorming, faililaiend puudub
+518|ja veel {0}
+519|Seda faili ei saa lisada
+520|{0} faili ei saa lisada
+521|FileCompressor töötab videote, heli, fotode, PDF-i ning Wordi, Exceli ja PowerPointi failidega.
+522|FileCompressor {0} on saadaval
+523|Sul on versioon {0}. See on kaasaskantav versioon: laadi alla uus zip ja paki see selle kausta peale lahti; seaded jäävad alles.
+524|Sul on versioon {0}. See laaditakse minutiga, paigaldab end ise ja FileCompressor avaneb ise uuesti. Seaded jäävad alles.
+525|Laadi alla
+526|Uuenda kohe
+527|Uuenduse allalaadimine
+528|Uuendust ei õnnestunud alla laadida. Proovi hiljem uuesti.
+529|Uuenduse paigaldamine
+530|FileCompressor sulgub nüüd ja avaneb umbes 30 sekundi pärast ise uuesti. Sul pole vaja midagi teha.
+531|Uuenduse paigaldamine…
+532|FileCompressor avaneb mõne sekundi pärast ise uuesti.
+533|Mõned programmifailid puuduvad
+534|Käivita FileCompressori kaustast Setup.exe ja vali Paranda.

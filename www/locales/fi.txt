@@ -510,3 +510,25 @@
 510|, noin {0}, jotta kokonaisraja ei ylity
 511|Koko vain tälle tiedostolle. Jätä tyhjäksi, niin käytetään oikealla olevaa asetusta.
 512|Koko vain tälle tiedostolle
+513|Asetukset vain tälle tiedostolle
+514|Pakkaa vain tämä tiedosto
+515|Tiedot
+516|{0}-tiedostoja ei tueta
+517|Tuntematon muoto, ei tiedostopäätettä
+518|ja {0} muuta
+519|Tätä tiedostoa ei voi lisätä
+520|{0} tiedostoa ei voi lisätä
+521|FileCompressor toimii videoiden, äänen, kuvien, PDF:ien sekä Word-, Excel- ja PowerPoint-tiedostojen kanssa.
+522|FileCompressor {0} on saatavilla
+523|Sinulla on versio {0}. Tämä on siirrettävä versio: lataa uusi zip ja pura se tämän kansion päälle; asetukset säilyvät.
+524|Sinulla on versio {0}. Päivitys latautuu minuutissa, asentuu itsestään ja FileCompressor avautuu uudelleen itsestään. Asetukset säilyvät.
+525|Lataa
+526|Päivitä nyt
+527|Ladataan päivitystä
+528|Päivitystä ei voitu ladata. Yritä myöhemmin uudelleen.
+529|Asennetaan päivitystä
+530|FileCompressor sulkeutuu nyt ja avautuu itsestään uudelleen noin 30 sekunnin kuluttua. Sinun ei tarvitse tehdä mitään.
+531|Asennetaan päivitystä…
+532|FileCompressor avautuu itsestään uudelleen muutaman sekunnin kuluttua.
+533|Joitakin ohjelmatiedostoja puuttuu
+534|Käynnistä Setup.exe FileCompressor-kansiosta ja valitse Korjaa.

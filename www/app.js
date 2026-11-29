@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { T, languageButton } from "./i18n.js";
 
-const VERSION = "1.9.0";
+const VERSION = "1.10.0";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KB = 1024, MB = 1024 * 1024;
@@ -102,7 +102,29 @@ function loadSettings() {
   comp = prefs.remember ? { ...COMP, ...(comp || {}) } : { ...COMP };
   return { ...comp, ...prefs };
 }
-const S = loadSettings();
+const BASE = loadSettings();
+/**
+ * The file clicked in the list (null = none). While one is selected, the size, format and option settings on the right
+ * read and write that file's own settings; everything else (folder, theme, tabs...) stays shared.
+ */
+let SEL = null;
+const SEL_KEYS = new Set(Object.keys(COMP).filter(k => k !== "totalMax" && k !== "totalUnit"));
+const S = new Proxy(BASE, {
+  get(t, k) {
+    if (SEL && SEL_KEYS.has(k)) {
+      if (SEL.opts && k in SEL.opts) return SEL.opts[k];
+      if (SEL.over && k in SEL.over) return SEL.over[k];
+    }
+    return t[k];
+  },
+  set(t, k, v) {
+    if (SEL && SEL_KEYS.has(k)) {
+      SEL.over = { ...(SEL.over || {}), [k]: v };
+      if (SEL.opts && k in SEL.opts) delete SEL.opts[k];
+    } else t[k] = v;
+    return true;
+  },
+});
 if (!S.outputDir) S.outputDir = H.defaultOutDir();
 {
   // up to 1.8 the default was the program folder, with results in its Compressed subfolder: point straight at that subfolder now
@@ -110,12 +132,12 @@ if (!S.outputDir) S.outputDir = H.defaultOutDir();
   if (S.outputDir.replace(/[\\/]+$/, "") + sep + "Compressed" === d) { S.outputDir = d; save(); }
 }
 function save() {
-  storeSet("comp", Object.fromEntries(Object.keys(COMP).map(k => [k, S[k]])));
-  storeSet("prefs", Object.fromEntries(Object.keys(PREFS).map(k => [k, S[k]])));
+  storeSet("comp", Object.fromEntries(Object.keys(COMP).map(k => [k, BASE[k]])));
+  storeSet("prefs", Object.fromEntries(Object.keys(PREFS).map(k => [k, BASE[k]])));
 }
 const targetBytes = (s) => (+s.targetSize || 0) * (s.sizeUnit === "KB" ? KB : MB);
 /** "Total max" above the list, in bytes (0 = no limit). */
-const capBytes = () => { const v = parseFloat(S.totalMax); return v > 0 ? v * (S.totalUnit === "GB" ? 1024 * MB : MB) : 0; };
+const capBytes = () => { const v = parseFloat(BASE.totalMax); return v > 0 ? v * (BASE.totalUnit === "GB" ? 1024 * MB : MB) : 0; };
 
 const PRESETS = [
   { id: "WHATSAPP", label: "WhatsApp", desc: T("About 15 MB per file, MP4 videos and JPG photos: fits WhatsApp's 16 MB limit."), set: { mode: "SIZE", targetSize: 15, sizeUnit: "MB", resolution: "auto", fps: "auto", videoFormat: "mp4", imageFormat: "jpg" } },
@@ -235,6 +257,9 @@ function drawSettings() {
   if (document.activeElement !== $("totalMax")) $("totalMax").value = S.totalMax;
   $("totalUnit").value = S.totalUnit;
   $("totalCap").classList.toggle("on", capBytes() > 0);
+  const sb = $("selBanner");
+  sb.classList.toggle("hidden", !SEL);
+  if (SEL) $("selName").textContent = SEL.name;
   drawTabs();
   drawRecipe();
 }
@@ -290,6 +315,7 @@ document.querySelectorAll("[data-pref]").forEach(el => {
     if (k === "remember" && !S[k]) toast(T("From the next start, settings go back to the defaults."));
   };
 });
+$("selAll").onclick = () => unselect();
 $("changeFolder").onclick = async () => { const d = await H.chooseOutDir(S.outputDir); if (d) { S.outputDir = d; save(); drawSettings(); } };
 $("openFolder").onclick = () => H.openFolder(S.outputDir);
 $("totalMax").oninput = () => { const v = parseFloat($("totalMax").value); S.totalMax = v > 0 ? v : ""; save(); $("totalCap").classList.toggle("on", capBytes() > 0); drawList(); };
@@ -370,7 +396,7 @@ function optionsFor(it) {
 }
 /** The settings this file will really use. */
 function eff(it) {
-  const s = { ...S, ...(it.over || {}), ...(it.opts || {}) };
+  const s = { ...BASE, ...(it.over || {}), ...(it.opts || {}) };
   s.targetBytes = targetBytes(s);
   return s;
 }
@@ -409,6 +435,23 @@ let seq = 0;
 let running = false, lastRun = null;
 const KIND_IC = { video: "video", audio: "music", image: "image", pdf: "pdf", office: "office" };
 const KIND_NAME = { video: T("Video"), audio: T("Audio"), image: T("Photo"), pdf: "PDF", office: T("Office") };
+const TAB_OF = { image: "photos", video: "videos", audio: "audio", pdf: "pdf", office: "office" };
+/** No file clicked: one type of file in the list opens its tab, mixed types (or none) stay on General. */
+function autoTab() {
+  if (SEL) return;
+  const kinds = new Set(items.filter(i => i.status === "waiting").map(i => i.kind));
+  const t = kinds.size === 1 ? TAB_OF[[...kinds][0]] || "general" : "general";
+  if (BASE.tab !== t) { BASE.tab = t; save(); drawTabs(); }
+}
+/** Click a waiting file: its settings on the right (its own tab opens); click it again, or outside, to go back to all files. */
+function select(it) {
+  if (running) return;
+  SEL = it && SEL !== it ? it : null;
+  if (SEL) { BASE.tab = TAB_OF[SEL.kind] || "general"; advOpen = true; if (PHONE) goPane(1); }
+  else { BASE.tab = "general"; autoTab(); }
+  save(); drawSettings(); drawList();
+}
+function unselect() { if (SEL) select(null); }
 
 function addFiles(files, skipped = []) {
   const have = new Set(items.map(i => i.path));
@@ -421,10 +464,23 @@ function addFiles(files, skipped = []) {
     const it = { ...f, id, status: "waiting", progress: 0 };
     items.push(it); added.push(it);
   }
-  if (skipped.length) toast(T("{0} file(s) skipped: type not supported.", skipped.length));
-  else if (files.length && !added.length) toast(T("Already in the list."));
+  if (files.length && !added.length && !skipped.length) toast(T("Already in the list."));
   drawList(true);
+  if (added.length) autoTab();
   detect(added);
+  if (skipped.length) notSupported(skipped);
+}
+/** Files the app can't handle: say which ones and why, instead of dropping them silently. */
+function notSupported(names) {
+  const list = names.map(n => String(n)).filter(Boolean);
+  if (!list.length) return;
+  const ext = (n) => (n.match(/\.([^.\\/]+)$/) || [])[1];
+  const rows = list.slice(0, 8).map(n => `<li><b>${esc(n)}</b><small>${ext(n) ? esc(T("{0} files aren't supported", "." + ext(n).toLowerCase())) : esc(T("Unknown format, no file extension"))}</small></li>`).join("");
+  const more = list.length > 8 ? `<p class="note">${esc(T("and {0} more", list.length - 8))}</p>` : "";
+  sheet(`<h3>${esc(list.length === 1 ? T("This file can't be added") : T("{0} files can't be added", list.length))}</h3>
+    <ul class="bad-list">${rows}</ul>${more}
+    <p class="sub">${esc(T("FileCompressor works with videos, audio, photos, PDF and Word, Excel and PowerPoint files."))}</p>
+    <div class="btns"><button class="btn small primary" data-ok>OK</button></div>`, card => { card.querySelector("[data-ok]").onclick = () => closeSheet(); });
 }
 /** Look inside the new files, then show what they contain and which options apply. */
 async function detect(list) {
@@ -497,12 +553,15 @@ function rowHtml(it) {
     const ph = g != null ? (unit === "KB" ? Math.max(1, Math.round(g / KB)) : Math.round(g / MB * 10) / 10) : "";
     sizes += `<span class="arrow">→</span><span class="own-size${set ? " set" : ""}" title="${esc(T("Size for this file only. Leave it empty to use the setting on the right."))}"><input type="number" min="0" step="any" inputmode="decimal" data-own-size value="${set ? esc(o.targetSize) : ""}" placeholder="${ph}" aria-label="${esc(T("Size for this file only"))}"><select data-own-unit aria-label="${esc(T("Unit"))}"><option${unit === "KB" ? " selected" : ""}>KB</option><option${unit === "MB" ? " selected" : ""}>MB</option></select></span>`;
   }
+  const acts = (it.status === "waiting" && !running ? `<button class="btn small primary one-go" data-act="go" title="${esc(T("Compress only this file"))}">${esc(BASE.mode === "CONVERT" && !(it.over && it.over.mode) ? T("Convert") : T("Compress"))}</button>` : "")
+    + `<button class="icon-btn row-more" data-act="more" aria-label="${esc(T("Details"))}" title="${esc(T("Details"))}">${icon("more")}</button>`;
   const fill = it.status === "done" || it.status === "review" ? Math.max(1.5, it.newSize / it.oldSize * 100) : 100;
   const goalPct = g != null && it.status === "waiting" ? Math.min(100, g / it.size * 100) : null;
   const drag = it.status === "done" && S.dragOut && !it.restored ? ` draggable="true" title="Drag it out of the window to WhatsApp, Discord, an email…"` : "";
-  return `<li class="row ${it.status}" data-id="${it.id}"${drag}>${icon(KIND_IC[it.kind])}
+  return `<li class="row ${it.status}${SEL === it ? " sel" : ""}" data-id="${it.id}"${drag}>${icon(KIND_IC[it.kind])}
     <span class="name"><b>${esc(it.name)}</b><small>${sub}</small></span>
     <span class="sizes">${sizes}</span>
+    <span class="row-acts">${acts}</span>
     <span class="shrink"><span class="fill" style="width:${fill}%"></span><span class="work" style="width:${it.status === "working" ? Math.round((it.progress || 0) * 100) : 0}%"></span>${goalPct != null ? `<span class="goal" style="left:${goalPct}%"></span>` : ""}</span></li>`;
 }
 function drawList(anim = false) {
@@ -552,8 +611,19 @@ $("list").onclick = (e) => {
   const li = e.target.closest(".row");
   if (!li) return;
   const it = items.find(i => i.id === +li.dataset.id);
-  if (it && it.status === "review") reviewSheet(it); else itemSheet(it);
+  if (!it) return;
+  const act = e.target.closest("[data-act]");
+  if (act && act.dataset.act === "go") { if (SEL === it) SEL = null; run([it]); return; }
+  if (act && act.dataset.act === "more") { if (it.status === "review") reviewSheet(it); else itemSheet(it); return; }
+  if (it.status === "waiting" && !running) select(it);
+  else if (it.status === "review") reviewSheet(it); else itemSheet(it);
 };
+// a click outside the list and the settings (or Esc) goes back to the settings for all files
+document.addEventListener("click", (e) => {
+  if (!SEL || e.target.closest("#list, #settings, .sheet, #sheet, .toast, #paneTabs, .action")) return;
+  unselect();
+}, true);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && SEL && !sheetResolve) unselect(); });
 $("list").addEventListener("change", (e) => {
   const box = e.target.closest(".own-size");
   const li = box && box.closest(".row");
@@ -583,7 +653,7 @@ $("clearBtn").onclick = () => {
   if (running) return;
   items.filter(i => i.status === "review").forEach(i => H.reviewDiscard(i.held));
   [...$("list").children].forEach((li, k) => { li.style.animationDelay = Math.min(k, 8) * 20 + "ms"; li.classList.add("leaving"); });
-  setTimeout(() => { items = []; if (H.clear) H.clear(); drawList(); }, 260);
+  setTimeout(() => { items = []; SEL = null; if (H.clear) H.clear(); BASE.tab = "general"; save(); drawSettings(); drawList(); }, 260);
 };
 $("saveAllBtn").onclick = () => saveAllReviews();
 
@@ -599,7 +669,7 @@ function drawAction() {
     const k = items.filter(i => i.run && i.status !== "waiting" && i.status !== "working").length;
     const n = items.filter(i => i.run).length;
     const cur = items.find(i => i.status === "working");
-    $("summary").innerHTML = `<b>${S.mode === "CONVERT" ? T("Converting") : T("Compressing")} ${Math.min(k + 1, n)} of ${n}</b>${cur ? esc(cur.name) : ""}`;
+    $("summary").innerHTML = `<b>${BASE.mode === "CONVERT" ? T("Converting") : T("Compressing")} ${Math.min(k + 1, n)} of ${n}</b>${cur ? esc(cur.name) : ""}`;
     $("goText").textContent = T("Abort");
     go.disabled = false;
     const frac = (k + (cur ? cur.progress || 0 : 0)) / Math.max(1, n);
@@ -621,8 +691,8 @@ function drawAction() {
   }
   const total = waiting.reduce((a, i) => a + i.size, 0);
   const est = waiting.reduce((a, i) => a + (goal(i) ?? i.size), 0);
-  const verb = S.mode === "CONVERT" ? T("Convert") : T("Compress");
-  $("summary").innerHTML = `<b>${waiting.length === 1 ? T("1 file, {0}", human(total)) : T("{0} files, {1}", waiting.length, human(total))}</b>${S.mode === "CONVERT" ? T("Format change only") : T("About {0} when done", human(est))}${S.preview ? T(", checked before saving") : ""}`;
+  const verb = BASE.mode === "CONVERT" ? T("Convert") : T("Compress");
+  $("summary").innerHTML = `<b>${waiting.length === 1 ? T("1 file, {0}", human(total)) : T("{0} files, {1}", waiting.length, human(total))}</b>${BASE.mode === "CONVERT" ? T("Format change only") : T("About {0} when done", human(est))}${S.preview ? T(", checked before saving") : ""}`;
   $("goText").textContent = `${verb} ${waiting.length === 1 ? T("1 file") : waiting.length + " files"}`;
 }
 $("goBtn").onclick = () => {
@@ -635,17 +705,18 @@ $("goBtn").onclick = () => {
 };
 function run(list) {
   if (!list.length || running) return;
+  if (SEL) { SEL = null; BASE.tab = "general"; save(); drawSettings(); }
   allocate();
   running = true; lastRun = null;
   if (paneTab !== 0) goPane(0);
   items.forEach(i => { i.run = list.includes(i); });
   drawList();
-  const base = { ...S, targetBytes: targetBytes(S) };
+  const base = { ...BASE, targetBytes: targetBytes(BASE) };
   H.start(list.map(i => {
     const over = { ...(i.over || {}), ...(i.opts || {}) };
-    if (i.over && (i.over.targetSize != null || i.over.sizeUnit)) over.targetBytes = targetBytes({ ...S, ...i.over });
+    if (i.over && (i.over.targetSize != null || i.over.sizeUnit)) over.targetBytes = targetBytes({ ...BASE, ...i.over });
     if (ALLOC.has(i.id)) { over.mode = "SIZE"; over.targetBytes = Math.round(ALLOC.get(i.id)); }
-    const trim = S.trim && i.trim ? i.trim : null;
+    const trim = eff(i).trim && i.trim ? i.trim : null;
     return { id: i.id, path: i.path, name: i.name, size: i.size, kind: i.kind, over, trim };
   }), base);
 }
@@ -669,6 +740,7 @@ H.onFinished((d) => {
   drawList();
   const msg = d.crashed ? T("The engine stopped unexpectedly.") : d.stopped ? T("Stopped.") : reviews ? T("{0} ready to check: click each one to compare, then save.", reviews) : lastRun.done ? (lastRun.done === 1 ? T("Done: 1 file, {0} saved.", human(lastRun.saved)) : T("Done: {0} files, {1} saved.", lastRun.done, human(lastRun.saved))) : T("Finished.");
   toast(msg, 3600);
+  if (pendingUpdate) setTimeout(() => desktopUpdate(pendingUpdate), 2500);
   if (!d.stopped && !d.crashed) {
     if (S.sound) chime();
     if (S.notify && H.notify && !(H.focused && H.focused())) H.notify("FileCompressor", msg, reviews ? "" : lastRun.compressed);
@@ -809,7 +881,7 @@ async function itemSheet(it) {
   else if (v === "restore") restoreFlow({ id: null, name: it.name, path: it.path, out: it.out, origTo: it.origTo }, it);
   else if (v === "why") whySheet(it);
   else if (v === "retry") { Object.assign(it, { status: "waiting", progress: 0, newSize: null, why: null, reason: null, note: null, restored: false }); drawList(); run([it]); }
-  else if (v === "remove") { if (it.status === "review") H.reviewDiscard(it.held); items = items.filter(i => i !== it); if (H.remove) H.remove(it.id); drawList(); }
+  else if (v === "remove") { if (it.status === "review") H.reviewDiscard(it.held); if (SEL === it) { SEL = null; BASE.tab = "general"; drawSettings(); } items = items.filter(i => i !== it); if (H.remove) H.remove(it.id); drawList(); }
   else if (v === "share") H.share(it.out);
 }
 function whySheet(it) {
@@ -1017,6 +1089,40 @@ async function checkUpdates() {
   } catch (_) { /* offline: say nothing */ }
 }
 
+// ================================================================== Windows: updates asked and shown inside the app
+let pendingUpdate = null;
+async function desktopUpdate(u) {
+  if (running || sheetResolve) { pendingUpdate = u; return; }   // asked again when the list is done
+  pendingUpdate = null;
+  const v = await sheet(`<h3>${esc(T("FileCompressor {0} is available", u.version))}</h3>
+    <p class="sub">${esc(u.portable ? T("You have version {0}. This is the portable version: download the new zip and unpack it over this folder; your settings stay.", u.current)
+      : T("You have version {0}. It downloads in a minute, installs by itself and FileCompressor opens again by itself. Your settings stay.", u.current))}</p>
+    <div class="btns"><button class="btn small ghost" data-x>${esc(T("Later"))}</button><button class="btn small primary" data-ok>${esc(u.portable ? T("Download") : T("Update now"))}</button></div>`, card => {
+    card.querySelector("[data-ok]").onclick = () => closeSheet("ok");
+    card.querySelector("[data-x]").onclick = () => closeSheet();
+  });
+  if (v !== "ok") return;
+  if (u.portable) { H.installUpdate(); return; }
+  sheet(`<h3 id="updTitle">${esc(T("Downloading the update"))}</h3><p class="sub" id="updTx">0%</p><div class="upd-bar"><div id="updBar"></div></div>`);
+  const ok = await H.installUpdate();
+  if (!ok) { closeSheet(); toast(T("Couldn't download the update. Try again later."), 4500); }
+}
+if (H.onUpdate) {
+  H.onUpdate((u) => desktopUpdate(u));
+  H.onUpdateProgress((f) => {
+    const bar = $("updBar"), tx = $("updTx"), title = $("updTitle");
+    if (!bar) return;
+    if (f > 1) {
+      title.textContent = T("Installing the update");
+      tx.textContent = T("FileCompressor closes now and opens again by itself in about 30 seconds. You don't need to do anything.");
+      bar.style.width = "100%"; bar.classList.add("busy");
+      return;
+    }
+    bar.style.width = Math.round(f * 100) + "%";
+    tx.textContent = Math.round(f * 100) + "%";
+  });
+}
+
 // ================================================================== start
 if (PHONE) {
   $("emptyTitle").textContent = T("Tap to add files");
@@ -1032,7 +1138,7 @@ if (S.explorerMenu && H.explorerMenu) H.explorerMenu(true);   // keeps the right
 window.__gfc = {
   S, items: () => items, addFiles, run, setTheme,
   /** Android back key: returns true when the page handled it (closed a sheet or went back to Files). */
-  back() { if (sheetResolve) { closeSheet(); return true; } if (paneTab === 1) { goPane(0); return true; } return false; },
+  back() { if (sheetResolve) { closeSheet(); return true; } if (SEL) { unselect(); return true; } if (paneTab === 1) { goPane(0); return true; } return false; },
   /** Called when the app comes back to the front (for example after the permission screen). */
   resume() { drawPermission(); },
   /** A run that was already going when the page opened (phone: the work goes on with the app closed). */
