@@ -547,3 +547,6 @@
 547|Klasický
 548|Stealth carbon
 549|Neon
+550|Soubory PDF a Office si ponechají svůj formát.
+551|Formát jen pro tento soubor
+552|Připravuji náhled…

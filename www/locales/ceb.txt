@@ -547,3 +547,6 @@
 547|Classic
 548|Stealth carbon
 549|Neon
+550|Dili mausab ang format sa mga PDF ug Office file.
+551|Format para niining file lang
+552|Giandam ang preview…

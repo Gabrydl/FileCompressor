@@ -328,4 +328,4 @@ async function frame(file, at, outJpg, maxSide = 1280) {
   return outJpg;
 }
 
-module.exports = { setBinary, probe, inspect, frame, compressVideo, convertVideo, compressAudio, convertAudio, VIDEO_EXT, AUDIO_EXT };
+module.exports = { setBinary, run, probe, inspect, frame, compressVideo, convertVideo, compressAudio, convertAudio, VIDEO_EXT, AUDIO_EXT };

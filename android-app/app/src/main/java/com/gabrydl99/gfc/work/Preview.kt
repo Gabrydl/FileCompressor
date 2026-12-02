@@ -52,8 +52,8 @@ object Preview {
                     Images.previewPng(f, out, 2000, Ctx(item, dir, false))
                     JSONObject().put("type", "image").put("url", share(out))
                 }
-                "VIDEO" -> JSONObject().put("type", "video").put("url", share(f))
-                "AUDIO" -> JSONObject().put("type", "audio").put("url", share(f))
+                "VIDEO" -> JSONObject().put("type", "video").put("url", share(f)).put("path", f.absolutePath)
+                "AUDIO" -> JSONObject().put("type", "audio").put("url", share(f)).put("path", f.absolutePath)
                 else -> JSONObject().put("type", "open").put("path", f.absolutePath)
             }
         } catch (e: Throwable) { JSONObject().put("type", "none").put("error", e.message ?: e.javaClass.simpleName) }

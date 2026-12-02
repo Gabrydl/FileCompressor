@@ -547,3 +547,6 @@
 547|Classique
 548|Stealth carbon
 549|Neon
+550|Les fichiers PDF et Office gardent leur format.
+551|Format pour ce fichier seulement
+552|Préparation de l'aperçu…

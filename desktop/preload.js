@@ -48,5 +48,7 @@ contextBridge.exposeInMainWorld("Desktop", {
   onOutMissing: (cb) => ipcRenderer.on("out-missing", (_e, p) => cb(p)),
   thumb: (it) => ipcRenderer.invoke("thumb", it),
   look: (it) => ipcRenderer.invoke("look", it),
+  lookPlay: (it) => ipcRenderer.invoke("look-play", it),
+  onLookProgress: (cb) => { ipcRenderer.removeAllListeners("look-progress"); ipcRenderer.on("look-progress", (_e, p) => cb(p)); },
   openWith: (p) => ipcRenderer.send("open-with", p),
 });

@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { T, languageButton } from "./i18n.js";
 
-const VERSION = "1.11.0";
+const VERSION = "1.12.0";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KB = 1024, MB = 1024 * 1024;
@@ -315,6 +315,10 @@ function drawTabs() {
   document.querySelectorAll("#tabs button").forEach(b => { const on = b.dataset.tab === S.tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
   drawAdvanced();
   document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("on", p.dataset.pane === S.tab));
+  // 1.12: the formats sit under Convert; General shows all three, a tab only its own
+  let shown = 0;
+  document.querySelectorAll(".conv-fmt").forEach(l => { const on = S.tab === "general" || l.dataset.for === S.tab; l.classList.toggle("hidden", !on); shown += on; });
+  document.querySelector(".conv-none").classList.toggle("hidden", shown > 0);
   requestAnimationFrame(() => document.querySelectorAll(".tab-pane.on .seg").forEach(s => placeMarker(s, true)));
 }
 $("tabs").onclick = (e) => {
@@ -561,6 +565,7 @@ async function lookAt(it) {
     : r.type === "video" ? `<video src="${r.url}" controls autoplay playsinline></video>`
     : `<div class="look-audio">${icon("music")}<audio src="${r.url}" controls autoplay></audio></div>`;
   await sheet(`<div class="look look-${r.type}">${media}</div>
+    <p class="note hidden" data-wait></p>
     <p class="note hidden" data-err>${esc(T("This format can't be played here. Use Open with… to watch it in another program."))}</p>
     <div class="look-bar"><div class="look-tx"><b>${esc(it.name)}</b><small>${esc(KIND_NAME[it.kind])} · ${human(it.size)}${it.path && !PHONE ? " · " + esc(it.path) : ""}</small></div>
     ${H.openWith ? `<button class="btn small" data-w>${esc(T("Open with…"))}</button>` : ""}<button class="btn small primary" data-x>${esc(T("Close"))}</button></div>`, card => {
@@ -568,7 +573,29 @@ async function lookAt(it) {
     const w = card.querySelector("[data-w]");
     if (w) w.onclick = () => { H.openWith(it.path); closeSheet(); };
     const m = card.querySelector("video, audio");
-    if (m) m.onerror = () => card.querySelector("[data-err]").classList.remove("hidden");
+    if (!m) return;
+    // 1.12: what the window can't play (AVI, WMV, MPG, WMA, AIFF…) gets a quick playable copy, then plays
+    let tried = false;
+    const fail = () => { card.querySelector("[data-wait]").classList.add("hidden"); card.querySelector("[data-err]").classList.remove("hidden"); };
+    const fallback = async () => {
+      if (tried) return fail();
+      tried = true;
+      if (!H.lookPlay) return fail();
+      const wait = card.querySelector("[data-wait]");
+      wait.textContent = T("Preparing the preview…");
+      wait.classList.remove("hidden");
+      if (H.onLookProgress) H.onLookProgress(p => { if (wait.isConnected) wait.textContent = T("Preparing the preview…") + " " + p + "%"; });
+      let q;
+      try { q = await H.lookPlay({ id: it.id, path: it.path, kind: it.kind, name: it.name }); } catch (e) { q = { error: String(e) }; }
+      if (!m.isConnected) return;
+      if (!q || !q.url) return fail();
+      wait.classList.add("hidden");
+      m.src = q.url;
+      m.play().catch(() => {});
+    };
+    m.onerror = fallback;
+    // a video whose picture can't be decoded plays only its sound: treat it the same way
+    if (m.tagName === "VIDEO") m.onloadedmetadata = () => { if (!m.videoWidth) fallback(); };
   });
 }
 /** Look inside the new files, then show what they contain and which options apply. */
@@ -616,12 +643,13 @@ function allocate() {
   for (const it of auto) ALLOC.set(it.id, Math.max(it.size * 0.02, Math.min(lim(it), lo * w(it))));
 }
 function goal(it) { return ALLOC.has(it.id) ? ALLOC.get(it.id) : baseGoal(it); }
+const FMT_OF = { video: ["videoFormat", ["keep", "mp4", "mkv", "mov", "webm", "mp3", "m4a"]], image: ["imageFormat", ["keep", "jpg", "png", "webp"]], audio: ["audioFormat", ["keep", "mp3", "m4a", "ogg", "opus"]] };
 function rowHtml(it) {
   const s = eff(it);
   const g = goal(it);
   const det = infoLine(it);
   let sub = KIND_NAME[it.kind] + (det ? " · " + esc(det) : "");
-  let sizes = `<b title="${esc(exact(it.size))}">${human(it.size)}</b>`;
+  let sizes = "";
   if (it.status === "working") sub = esc(it.stage || T("Working")) + "…";
   else if (it.status === "done" || it.status === "review") {
     const pct = Math.round((1 - it.newSize / it.oldSize) * 100);
@@ -640,7 +668,13 @@ function rowHtml(it) {
     const set = ownSize(it);
     const unit = (set && o.sizeUnit) || it.unitPick || (it.size < MB ? "KB" : "MB");
     const ph = g != null ? (unit === "KB" ? Math.max(1, Math.round(g / KB)) : Math.round(g / MB * 10) / 10) : "";
-    sizes += `<span class="arrow">→</span><span class="own-size${set ? " set" : ""}" title="${esc(T("Size for this file only. Leave it empty to use the setting on the right."))}"><input type="number" min="0" step="any" inputmode="decimal" data-own-size value="${set ? esc(o.targetSize) : ""}" placeholder="${ph}" aria-label="${esc(T("Size for this file only"))}"><select data-own-unit aria-label="${esc(T("Unit"))}"><option${unit === "KB" ? " selected" : ""}>KB</option><option${unit === "MB" ? " selected" : ""}>MB</option></select></span>`;
+    sizes = `<b class="osize-m">${human(it.size)}</b><span class="arrow">→</span><span class="own-size${set ? " set" : ""}" title="${esc(T("Size for this file only. Leave it empty to use the setting on the right."))}"><input type="number" min="0" step="any" inputmode="decimal" data-own-size value="${set ? esc(o.targetSize) : ""}" placeholder="${ph}" aria-label="${esc(T("Size for this file only"))}"><select data-own-unit aria-label="${esc(T("Unit"))}"><option${unit === "KB" ? " selected" : ""}>KB</option><option${unit === "MB" ? " selected" : ""}>MB</option></select></span>`;
+    const fk = FMT_OF[it.kind];
+    if (fk) {
+      const cur = eff(it)[fk[0]] || "keep", mine = !!(it.over && it.over[fk[0]]);
+      const ext = (it.name.split(".").pop() || "").toUpperCase();
+      sizes += `<select class="own-fmt${mine ? " set" : ""}" data-own-fmt="${fk[0]}" title="${esc(T("Format for this file only"))}" aria-label="${esc(T("Format for this file only"))}">${fk[1].map(f => `<option value="${f}"${f === cur ? " selected" : ""}>${f === "keep" ? esc(ext || T("Keep original")) : f.toUpperCase()}</option>`).join("")}</select>`;
+    } else sizes += `<span class="own-fmt-gap"></span>`;
   }
   const acts = (it.status === "waiting" && !running ? `<button class="btn small primary one-go" data-act="go" title="${esc(T("Compress only this file"))}">${esc(T("Compress"))}</button><button class="btn small convert one-go" data-act="conv" title="${esc(T("Convert only this file"))}">${esc(T("Convert"))}</button>` : "")
     + `<button class="icon-btn row-more" data-act="more" aria-label="${esc(T("Details"))}" title="${esc(T("Details"))}">${icon("more")}</button>`;
@@ -651,7 +685,7 @@ function rowHtml(it) {
   const dur = it.info && it.info.duration && (it.kind === "video" || it.kind === "audio") ? `<em>${clock(Math.round(it.info.duration))}</em>` : it.kind === "pdf" ? "<em>PDF</em>" : "";
   const thumb = `<button class="thumb${it.thumb ? " has" : ""} k-${it.kind}" data-act="look" aria-label="${esc(T("Look at this file"))}" title="${esc(T("Look at this file"))}">${it.thumb ? `<img src="${it.thumb}" alt="" draggable="false">` : icon(KIND_IC[it.kind])}${dur}</button>`;
   return `<li class="row ${it.status}${SEL === it ? " sel" : ""}" data-id="${it.id}"${drag}>${thumb}
-    <span class="name"><b>${esc(it.name)}</b><small>${sub}</small></span>
+    <span class="name"><span class="name-l"><b>${esc(it.name)}</b>${it.status !== "done" && it.status !== "review" ? `<span class="osize" title="${esc(exact(it.size))}">${human(it.size)}</span>` : ""}</span><small>${sub}</small></span>
     <span class="sizes">${sizes}</span>
     <span class="row-acts">${acts}</span>
     <span class="shrink"><span class="fill" style="width:${fill}%"></span><span class="work" style="width:${it.status === "working" ? Math.round((it.progress || 0) * 100) : 0}%"></span>${goalPct != null ? `<span class="goal" style="left:${goalPct}%"></span>` : ""}</span></li>`;
@@ -688,7 +722,7 @@ function patchRow(it, statusChanged, shrink = true) {
     if (done && shrink) {
       // the shrink: from the full original down to what is left
       n.querySelector(".fill").style.width = "100%";
-      n.querySelector(".sizes").innerHTML = rowHtml(it).match(/<span class="sizes">([\s\S]*?)<\/span>\s*<span class="shrink">/)[1];
+      n.querySelector(".sizes").innerHTML = rowHtml(it).match(/<span class="sizes">([\s\S]*?)<\/span>\s*<span class="row-acts">/)[1];
       requestAnimationFrame(() => requestAnimationFrame(() => { n.querySelector(".fill").style.width = Math.max(1.5, it.newSize / it.oldSize * 100) + "%"; }));
     }
     return;
@@ -699,7 +733,7 @@ function patchRow(it, statusChanged, shrink = true) {
   if (sm && it.status === "working") sm.textContent = (it.stage || T("Working")) + "… " + Math.round((it.progress || 0) * 100) + "%";
 }
 $("list").onclick = (e) => {
-  if (e.target.closest(".own-size")) return;
+  if (e.target.closest(".own-size, .own-fmt")) return;
   const li = e.target.closest(".row");
   if (!li) return;
   const it = items.find(i => i.id === +li.dataset.id);
@@ -718,6 +752,17 @@ document.addEventListener("click", (e) => {
 }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && SEL && !sheetResolve) unselect(); });
 $("list").addEventListener("change", (e) => {
+  const fs = e.target.closest(".own-fmt");
+  if (fs) {
+    const it = items.find(i => i.id === +fs.closest(".row").dataset.id);
+    if (!it || running) return;
+    const o = { ...(it.over || {}) }, k = fs.dataset.ownFmt;
+    if (fs.value === BASE[k]) delete o[k]; else o[k] = fs.value;
+    it.over = o;
+    if (SEL === it) drawSettings();
+    drawList();
+    return;
+  }
   const box = e.target.closest(".own-size");
   const li = box && box.closest(".row");
   const it = li && items.find(i => i.id === +li.dataset.id);

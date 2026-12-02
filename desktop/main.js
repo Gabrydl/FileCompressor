@@ -5,6 +5,7 @@ const fs = require("fs");
 const os = require("os");
 const { execFile } = require("child_process");
 const { pathToFileURL } = require("url");
+const { Readable } = require("stream");
 const updater = require("./updater");
 // the engine; if its files are missing (an update or a repair still copying them) the app says so instead of crashing
 let expand, inspect, finalize, restore, PREVIEW_ROOT, ALL_EXT, media, image, pdf, engineError = null;
@@ -72,10 +73,25 @@ function defaultOutDir() {
 // up to 1.8 the default was the program folder itself (results went in its Compressed subfolder): keep them there
 const outDirOf = (d) => (!d || path.resolve(d) === path.resolve(exeDir) ? defaultOutDir() : d);
 
-protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true, stream: true } }]);
 const MIME = { html: "text/html; charset=utf-8", js: "text/javascript; charset=utf-8", css: "text/css; charset=utf-8", png: "image/png", woff2: "font/woff2", svg: "image/svg+xml", json: "application/json" };
 // files the page may show in the before/after view: only the ones handed out here
 const shared = new Map();
+// 1.12: videos and sounds need byte ranges (to start and to jump), so files are served by hand with 206 answers
+const MEDIA = { mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", mkv: "video/x-matroska", webm: "video/webm", "3gp": "video/3gpp", ogv: "video/ogg",
+  mp3: "audio/mpeg", m4a: "audio/mp4", m4b: "audio/mp4", aac: "audio/aac", wav: "audio/wav", flac: "audio/flac", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+function serveFile(f, range) {
+  const size = fs.statSync(f).size;
+  const type = MEDIA[path.extname(f).slice(1).toLowerCase()] || "application/octet-stream";
+  const r = /bytes=(\d*)-(\d*)/.exec(range || "");
+  if (!r || (!r[1] && !r[2])) return new Response(Readable.toWeb(fs.createReadStream(f)), { headers: { "content-type": type, "content-length": String(size), "accept-ranges": "bytes" } });
+  let a = r[1] ? +r[1] : Math.max(0, size - +r[2]);
+  const b = r[1] && r[2] ? Math.min(+r[2], size - 1) : size - 1;
+  if (a >= size || a > b) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  return new Response(Readable.toWeb(fs.createReadStream(f, { start: a, end: b })), { status: 206,
+    headers: { "content-type": type, "content-length": String(b - a + 1), "content-range": `bytes ${a}-${b}/${size}`, "accept-ranges": "bytes" } });
+}
 function share(file) { const t = Math.random().toString(36).slice(2) + Date.now().toString(36); shared.set(t, file); return "app://filecompressor/__file/" + t + "/" + encodeURIComponent(path.basename(file)); }
 
 let win = null, worker = null, readyForFiles = false, pendingPaths = [];
@@ -136,7 +152,7 @@ else {
         if (pn.startsWith("/__file/")) {
           const f = shared.get(pn.split("/")[2]);
           if (!f || !fs.existsSync(f)) return new Response("Not found", { status: 404 });
-          return net.fetch(pathToFileURL(f).toString(), { headers: req.headers });
+          return serveFile(f, req.headers.get("range"));
         }
         const file = path.normalize(path.join(WWW, decodeURIComponent(pn)));
         if (!file.startsWith(WWW + path.sep)) return new Response("Forbidden", { status: 403 });
@@ -328,6 +344,28 @@ ipcMain.handle("look", async (_e, it) => {
     const err = await shell.openPath(it.path);
     return err ? { type: "none", error: err } : { type: "opened" };
   } catch (e) { return { type: "none", error: String(e.message || e) }; }
+});
+// 1.12: formats the app window can't play (AVI, WMV, MPG, TS, WMA, AIFF, some HEVC…) get a quick playable copy, made once per file
+const playable = new Map();
+ipcMain.handle("look-play", async (e, it) => {
+  try {
+    if (!it || !it.path || !fs.existsSync(it.path)) return { error: T("The file isn't there anymore.") };
+    const st = fs.statSync(it.path), key = it.path + "|" + st.size + "|" + st.mtimeMs;
+    if (playable.has(key) && fs.existsSync(playable.get(key))) return { url: share(playable.get(key)) };
+    const dir = path.join(PREVIEW_ROOT, "views");
+    fs.mkdirSync(dir, { recursive: true });
+    const vid = it.kind === "video";
+    const out = path.join(dir, "play-" + it.id + "-" + Date.now() + (vid ? ".mp4" : ".m4a"));
+    const info = await media.probe(it.path).catch(() => ({}));
+    const dur = info.duration || 0;
+    const args = vid
+      ? ["-i", it.path, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale='min(1280,iw)':-2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "26", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", out]
+      : ["-i", it.path, "-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "160k", out];
+    await media.run(args, { duration: dur, onProgress: (p) => { try { e.sender.send("look-progress", Math.round(p * 100)); } catch (_) { /* */ } } });
+    playable.set(key, out);
+    return { url: share(out) };
+  } catch (err) { L.log("error", "preview copy: " + (err.message || err)); return { error: String(err.message || err) }; }
 });
 // "Open with…": the Windows list of programs for this file
 ipcMain.on("open-with", (_e, p) => { if (p && fs.existsSync(p)) execFile("rundll32.exe", ["shell32.dll,OpenAs_RunDLL", p], () => {}); });

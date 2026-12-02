@@ -11,6 +11,7 @@
   var cb = { item: function () {}, fin: function () {}, open: null, note: null };
   var known = {};        // ids already handed to the page (never handed again, even after removal)
   var seen = {};         // id -> last state sent to the page
+  var lastLook = "";     // the readable copy of the file last looked at (for Open with…)
   var ready = false, timer = 0;
   var expecting = false, sawRunning = false, startIds = [], runPreview = false;
   var lastAllFiles = null, outWait = null;
@@ -165,10 +166,13 @@
     setTheme: function (t, dark) { op(10, dark ? "1" : "0"); },
     preview: function (it, page) { return call("preview", { item: it, page: page || 0 }).then(function (r) { return r || { type: "none" }; }); },
     thumb: function (it) { return call("thumb", { id: it.id }).then(function (r) { return r && r.url ? r.url : null; }); },
+    // a video or sound the phone can't play here opens in another app (the phone's own player)
+    openWith: function () { if (lastLook) op(7, lastLook); },
     look: function (it) {
       return call("look", { id: it.id }).then(function (r) {
         r = r || { type: "none" };
         if (r.type === "open" && r.path) { op(7, r.path); return { type: "opened" }; }
+        lastLook = r.path || "";
         return r;
       });
     },

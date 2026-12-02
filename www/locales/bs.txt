@@ -547,3 +547,6 @@
 547|Klasično
 548|Stealth carbon
 549|Neon
+550|PDF i Office datoteke zadržavaju svoj format.
+551|Format samo za ovu datoteku
+552|Pripremam pregled…

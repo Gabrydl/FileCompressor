@@ -1,0 +1,44 @@
+﻿FileCompressor - translation check, 2026-12-02 03:15
+Texts: /home/claude/filecompressor/www/locales  (552 lines in English)
+
+================ 1. QUICK CHECK (offline) ================
+
+--- Italian (it): 0 problem(s)
+
+--- Brazilian Portuguese (pt-BR): 0 problem(s)
+
+--- European Portuguese (pt-PT): 0 problem(s)
+
+--- Spanish (Spain) (es-ES): 0 problem(s)
+
+--- Latin American Spanish (es-419): 0 problem(s)
+
+--- German (de): 0 problem(s)
+
+--- French (fr): 0 problem(s)
+
+--- Tagalog (Filipino) (tl): 0 problem(s)
+
+--- Cebuano (Bisaya) (ceb): 0 problem(s)
+
+--- Czech (cs): 0 problem(s)
+
+--- Polish (pl): 0 problem(s)
+
+--- Finnish (fi): 0 problem(s)
+
+--- Estonian (et): 0 problem(s)
+
+--- Serbian (Cyrillic, ekavian) (sr): 0 problem(s)
+
+--- Croatian (hr): 0 problem(s)
+
+--- Montenegrin (Latin script) (cnr): 0 problem(s)
+
+--- Bosnian (bs): 0 problem(s)
+
+--- Bulgarian (bg): 0 problem(s)
+
+--- Russian (ru): 0 problem(s)
+
+--- Greek (el): 0 problem(s)

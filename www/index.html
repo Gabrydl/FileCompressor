@@ -123,7 +123,16 @@
         <p class="help" id="amountHelp"></p>
       </div>
       <div class="mode-pane" data-mode="CONVERT">
-        <p class="help">Files change format without aiming for a size. Pick the formats in Advanced, tab by tab. When the container allows it (for example MKV to MP4) the video isn't re-encoded, so no quality is lost. PDF and Office files are skipped.</p>
+        <div class="conv-fmts">
+          <label class="field inline conv-fmt" data-for="photos"><span>Photos</span><select id="imageFormat">
+            <option value="keep">Keep original</option><option value="jpg">JPG</option><option value="png">PNG</option><option value="webp">WebP</option></select></label>
+          <label class="field inline conv-fmt" data-for="videos"><span>Videos</span><select id="videoFormat">
+            <option value="keep">Keep original</option><option value="mp4">MP4</option><option value="mkv">MKV</option><option value="mov">MOV</option>
+            <option value="webm">WebM</option><option value="mp3">MP3 (audio only)</option><option value="m4a">M4A (audio only)</option></select></label>
+          <label class="field inline conv-fmt" data-for="audio"><span>Audio</span><select id="audioFormat">
+            <option value="keep">Keep original</option><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="ogg">OGG</option><option value="opus">Opus</option></select></label>
+          <p class="help conv-none">PDF and Office files keep their format.</p>
+        </div>
       </div>
     </section>
 
@@ -175,11 +184,6 @@
       <!-- ===================================================== Photos -->
       <div class="tab-pane" data-pane="photos">
         <section class="block">
-          <h3>Format</h3>
-          <label class="field inline"><span>Save as</span><select id="imageFormat">
-            <option value="keep">Keep original</option><option value="jpg">JPG</option><option value="png">PNG</option><option value="webp">WebP</option></select></label>
-        </section>
-        <section class="block">
           <h3>Privacy</h3>
           <label class="switch"><input type="checkbox" data-opt="photoStripExif"><span class="track"></span><span>Remove GPS location and EXIF data</span></label>
           <p class="help">Removes where and with which phone the photo was taken. The picture itself doesn't change and stays the right way up.</p>
@@ -200,9 +204,6 @@
       <div class="tab-pane" data-pane="videos">
         <section class="block">
           <h3>Video</h3>
-          <label class="field inline"><span>Save as</span><select id="videoFormat">
-            <option value="keep">Keep original</option><option value="mp4">MP4</option><option value="mkv">MKV</option><option value="mov">MOV</option>
-            <option value="webm">WebM</option><option value="mp3">MP3 (audio only)</option><option value="m4a">M4A (audio only)</option></select></label>
           <label class="field inline"><span>Resolution</span><select id="resolution">
             <option value="auto">Auto</option><option value="2160">2160p (4K)</option><option value="1440">1440p</option>
             <option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
@@ -227,8 +228,6 @@
       <div class="tab-pane" data-pane="audio">
         <section class="block">
           <h3>Audio</h3>
-          <label class="field inline"><span>Save as</span><select id="audioFormat">
-            <option value="keep">Keep original</option><option value="mp3">MP3</option><option value="m4a">M4A</option><option value="ogg">OGG</option><option value="opus">Opus</option></select></label>
           <label class="switch"><input type="checkbox" data-opt="audioMono"><span class="track"></span><span>Convert to mono</span></label>
           <p class="help">Halves the size of voice recordings (lessons, voice notes, calls) with no audible loss. Leave it off for music.</p>
         </section>

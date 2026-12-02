@@ -547,3 +547,6 @@
 547|Klassikaline
 548|Stealth carbon
 549|Neon
+550|PDF- ja Office'i failid jäävad oma vormingusse.
+551|Vorming ainult sellele failile
+552|Eelvaate ettevalmistamine…
