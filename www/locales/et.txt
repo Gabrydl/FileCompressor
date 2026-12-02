@@ -550,3 +550,4 @@
 550|PDF- ja Office'i failid jäävad oma vormingusse.
 551|Vorming ainult sellele failile
 552|Eelvaate ettevalmistamine…
+553|Sul on versioon {0}. See laaditakse alla rakenduses, siis puuduta Installi. Seaded jäävad alles.

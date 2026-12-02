@@ -550,3 +550,4 @@
 550|Hindi nagbabago ang format ng mga PDF at Office file.
 551|Format para sa file na ito lang
 552|Inihahanda ang preview…
+553|Nasa bersyon {0} ka. Mada-download ito sa loob ng app, tapos i-tap ang Install. Mananatili ang mga setting mo.

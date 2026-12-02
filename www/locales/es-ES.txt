@@ -550,3 +550,4 @@
 550|Los archivos PDF y Office mantienen su formato.
 551|Formato solo para este archivo
 552|Preparando la vista previa…
+553|Tienes la versión {0}. Se descarga dentro de la app y luego toca Instalar. Tus ajustes se mantienen.

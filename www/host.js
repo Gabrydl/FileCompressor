@@ -168,6 +168,8 @@
     thumb: function (it) { return call("thumb", { id: it.id }).then(function (r) { return r && r.url ? r.url : null; }); },
     // a video or sound the phone can't play here opens in another app (the phone's own player)
     openWith: function () { if (lastLook) op(7, lastLook); },
+    // 1.12.2: downloads the new APK inside the app and opens Android's installer ({ ok } when the installer opened)
+    updateApk: function (url) { return call("updateApk", url).then(function (r) { return r || { ok: false }; }); },
     look: function (it) {
       return call("look", { id: it.id }).then(function (r) {
         r = r || { type: "none" };

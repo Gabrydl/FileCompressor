@@ -550,3 +550,4 @@
 550|Pliki PDF i Office zachowują swój format.
 551|Format tylko dla tego pliku
 552|Przygotowuję podgląd…
+553|Masz wersję {0}. Pobierze się w aplikacji, potem dotknij Zainstaluj. Ustawienia zostaną.

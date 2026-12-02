@@ -550,3 +550,4 @@
 550|PDF i Office datoteke zadržavaju svoj format.
 551|Format samo za ovu datoteku
 552|Pripremam pregled…
+553|Imate verziju {0}. Preuzima se u aplikaciji, zatim dodirnite Instaliraj. Postavke ostaju.

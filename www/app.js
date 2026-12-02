@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { T, languageButton } from "./i18n.js";
 
-const VERSION = "1.12.1";
+const VERSION = "1.12.2";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KB = 1024, MB = 1024 * 1024;
@@ -1230,11 +1230,25 @@ async function checkUpdates() {
     const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name));
     if (!apk || !isNewer(j.tag_name, VERSION) || running || sheetResolve) return;
     const nv = verTuple(j.tag_name).join(".");
-    const v = await sheet(`<h3>Update available</h3><p class="sub">${esc(T("Version {0} is ready (you have {1}). Open the downloaded file to install it over this app; your settings stay.", nv, VERSION))}</p>
-      <button class="item" data-v="dl">${icon("open")}<span>${esc(T("Download version {0}", nv))}</span></button>
-      <button class="item" data-v="later">${icon("close")}<span>Later</span></button>`,
-    card => card.querySelectorAll(".item").forEach(b => { b.onclick = () => closeSheet(b.dataset.v); }));
-    if (v === "dl") { try { window.open(apk.browser_download_url, "_blank"); } catch (_) { location.href = apk.browser_download_url; } }
+    // 1.12.2: same as Windows: asked inside the app, downloaded inside the app, then Android's installer opens
+    const v = await sheet(`<h3>${esc(T("FileCompressor {0} is available", nv))}</h3>
+      <p class="sub">${esc(T("You have version {0}. It downloads inside the app, then tap Install. Your settings stay.", VERSION))}</p>
+      <div class="btns"><button class="btn small ghost" data-x>${esc(T("Later"))}</button><button class="btn small primary" data-ok>${esc(T("Update now"))}</button></div>`, card => {
+      card.querySelector("[data-ok]").onclick = () => closeSheet("ok");
+      card.querySelector("[data-x]").onclick = () => closeSheet();
+    });
+    if (v !== "ok") return;
+    if (!H.updateApk) { try { window.open(apk.browser_download_url, "_blank"); } catch (_) { location.href = apk.browser_download_url; } return; }
+    sheet(`<h3 id="updTitle">${esc(T("Downloading the update"))}</h3><p class="sub" id="updTx">0%</p><div class="upd-bar"><div id="updBar"></div></div>`);
+    window.__gfcUpd = (f) => {
+      const bar = $("updBar"), tx = $("updTx");
+      if (!bar) return;
+      bar.style.width = Math.round(f * 100) + "%";
+      tx.textContent = Math.round(f * 100) + "%";
+    };
+    const res = await H.updateApk(apk.browser_download_url);
+    closeSheet();
+    if (!res || !res.ok) toast(T("Couldn't download the update. Try again later."), 4500);
   } catch (_) { /* offline: say nothing */ }
 }
 

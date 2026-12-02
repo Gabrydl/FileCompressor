@@ -550,3 +550,4 @@
 550|PDF- ja Office-tiedostot säilyttävät muotonsa.
 551|Muoto vain tälle tiedostolle
 552|Valmistellaan esikatselua…
+553|Sinulla on versio {0}. Se ladataan sovelluksessa, napauta sitten Asenna. Asetuksesi säilyvät.

@@ -550,3 +550,4 @@
 550|Soubory PDF a Office si ponechají svůj formát.
 551|Formát jen pro tento soubor
 552|Připravuji náhled…
+553|Máte verzi {0}. Stáhne se přímo v aplikaci, pak klepněte na Instalovat. Nastavení zůstane.

@@ -297,6 +297,7 @@ class MainActivity : ComponentActivity() {
                         "preview" -> { val j = JSONObject(arg ?: "{}"); Preview.make(j.getJSONObject("item"), j.optInt("page")).toString() }
                         "thumb" -> Preview.thumb(JSONObject(arg ?: "{}")).toString()
                         "look" -> Preview.look(JSONObject(arg ?: "{}")).toString()
+                        "updateApk" -> updateApk(arg ?: "").toString()
                         "reviewSave" -> { val j = JSONObject(arg ?: "{}"); Engine.reviewSave(j.getInt("id"), (j.optJSONObject("settings") ?: JSONObject()).toString()).toString() }
                         "reviewDiscard" -> { Engine.reviewDiscard(arg ?: ""); "true" }
                         "history" -> { val h = Engine.history(); val r = JSONArray(); for (k in h.length() - 1 downTo 0) r.put(h.get(k)); r.toString() }
@@ -310,6 +311,41 @@ class MainActivity : ComponentActivity() {
                 }
                 runOnUiThread { if (!isDestroyed) web.evaluateJavascript("window.__gfcReply&&window.__gfcReply($id, ${JSONObject.quote(res)})", null) }
             }
+        }
+        /** 1.12.2: downloads the new APK (from the GitHub release) into the cache, with progress, then opens Android's
+         *  installer. The APK is signed with the same key, so it installs over this app and the settings stay. */
+        private fun updateApk(url: String): JSONObject {
+            if (!url.startsWith("https://github.com/") && !url.startsWith("https://objects.githubusercontent.com/")) return JSONObject().put("ok", false).put("error", "bad address")
+            val dir = File(cacheDir, "update").apply { mkdirs() }
+            val f = File(dir, "FileCompressor.apk")
+            var conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            var hops = 0
+            while (true) {
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = 20000; conn.readTimeout = 30000
+                val code = conn.responseCode
+                if (code in 300..399 && hops++ < 5) { val loc = conn.getHeaderField("Location"); conn.disconnect(); conn = java.net.URL(java.net.URL(url), loc).openConnection() as java.net.HttpURLConnection; continue }
+                if (code != 200) { conn.disconnect(); return JSONObject().put("ok", false).put("error", "HTTP $code") }
+                break
+            }
+            val total = conn.contentLengthLong
+            var done = 0L; var last = -1
+            conn.inputStream.use { inp -> f.outputStream().use { out ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = inp.read(buf); if (n < 0) break
+                    out.write(buf, 0, n); done += n
+                    if (total > 0) { val p = (done * 100 / total).toInt(); if (p != last) { last = p; runOnUiThread { if (!isDestroyed) web.evaluateJavascript("window.__gfcUpd&&window.__gfcUpd(${p / 100.0})", null) } } }
+                }
+            } }
+            conn.disconnect()
+            if (total > 0 && done != total) return JSONObject().put("ok", false).put("error", "incomplete")
+            val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", f)
+            val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            runOnUiThread { try { startActivity(i) } catch (_: ActivityNotFoundException) { toast("No app on the phone can open this file.") } }
+            AppLog.line("info", "update downloaded: ${f.length()} bytes")
+            return JSONObject().put("ok", true)
         }
         /** "OK:<file name>" when the log was saved in Download, otherwise "ERR:<reason>". */
         @JavascriptInterface fun saveLog(): String = try { "OK:" + AppLog.saveToDownloads(this@MainActivity) } catch (e: Throwable) {
