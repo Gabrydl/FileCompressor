@@ -641,3 +641,4 @@ input.bad { border-color: var(--bad); }
 @media (max-width: 560px) { .row.waiting .sizes { justify-content: flex-start; flex-wrap: wrap; } }
 .row .osize-m { display: none; }
 @media (max-width: 560px) { .row.waiting .osize { display: none; } .row .osize-m { display: inline; } }
+.row .osize::before { content: "|"; margin-right: 8px; color: var(--text3); font-weight: 400; }
