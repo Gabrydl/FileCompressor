@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { T, languageButton } from "./i18n.js";
 
-const VERSION = "1.12.0";
+const VERSION = "1.12.1";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KB = 1024, MB = 1024 * 1024;
