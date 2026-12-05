@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { T, languageButton, LANGS, LANG, setLanguage } from "./i18n.js";
 
-const VERSION = "1.13.0";
+const VERSION = "1.13.1";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KB = 1024, MB = 1024 * 1024;
@@ -950,6 +950,7 @@ H.onFinished((d) => {
   const msg = d.crashed ? T("The engine stopped unexpectedly.") : d.stopped ? T("Stopped.") : reviews ? (PHONE ? T("{0} ready to check: tap each one to compare, then save.", reviews) : T("{0} ready to check: click each one to compare, then save.", reviews)) : lastRun.done ? (lastRun.done === 1 ? T("Done: 1 file, {0} saved.", human(lastRun.saved)) : T("Done: {0} files, {1} saved.", lastRun.done, human(lastRun.saved))) : T("Finished.");
   toast(msg, 3600);
   if (pendingUpdate) setTimeout(() => desktopUpdate(pendingUpdate), 2500);
+  setTimeout(retryUpdateCheck, 2500);   // phone: an update found while the list was running
   if (!d.stopped && !d.crashed) {
     if (S.sound) chime();
     if (S.notify && H.notify && !(H.focused && H.focused())) H.notify("FileCompressor", msg, reviews ? "" : lastRun.compressed);
@@ -995,6 +996,7 @@ function closeSheet(v = null) {
     sheetTimer = setTimeout(() => { box.classList.add("hidden"); box.classList.remove("closing"); box.querySelectorAll("audio,video").forEach(a => { try { a.pause(); } catch (_) { /* */ } }); }, 190);
   }
   if (r) r(v);
+  setTimeout(retryUpdateCheck, 0);   // after the caller may have opened the next sheet
 }
 $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) closeSheet(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sheetResolve) closeSheet(); });
@@ -1300,15 +1302,28 @@ $("permBtn").onclick = () => { if (H.askAllFiles) H.askAllFiles(); };
 const UPDATE_REPO = "Gabrydl/FileCompressor";
 function verTuple(v) { return (String(v || "").match(/\d+/g) || ["0"]).slice(0, 3).map(Number); }
 function isNewer(a, b) { const x = verTuple(a), y = verTuple(b); for (let k = 0; k < 3; k++) { if ((x[k] || 0) !== (y[k] || 0)) return (x[k] || 0) > (y[k] || 0); } return false; }
+// 1.13.1: Android keeps the app alive in the background, so a check only when the page loaded could wait for days.
+// Now it is also done when the app comes back to the front (at most every 3 hours), and one skipped because a sheet was
+// open or files were being compressed is done again as soon as that is over. "Later" is respected for 12 hours.
+const UPD_EVERY = 3 * 3600e3, UPD_LATER = 12 * 3600e3;
+let updLast = 0, updBusy = false, updWaiting = false;
+function maybeCheckUpdates() { if (Date.now() - updLast >= UPD_EVERY) checkUpdates(); }
+/** A check that was skipped (sheet open, list running) is done now. */
+function retryUpdateCheck() { if (updWaiting && !running && !sheetResolve) { updWaiting = false; setTimeout(checkUpdates, 800); } }
 async function checkUpdates() {
-  if (H.platform !== "android") return;
+  if (H.platform !== "android" || updBusy) return;
+  updBusy = true;
   try {
     const r = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
     if (!r.ok) return;
+    updLast = Date.now();   // only after an answer: offline, the next time the app comes to the front tries again
     const j = await r.json();
     const apk = (j.assets || []).find(a => /\.apk$/i.test(a.name));
-    if (!apk || !isNewer(j.tag_name, VERSION) || running || sheetResolve) return;
+    if (!apk || !isNewer(j.tag_name, VERSION)) return;
     const nv = verTuple(j.tag_name).join(".");
+    if (running || sheetResolve) { updWaiting = true; return; }
+    const later = storeGet("updLater", null);
+    if (later && later.v === nv && Date.now() - later.at < UPD_LATER) return;
     // 1.12.2: same as Windows: asked inside the app, downloaded inside the app, then Android's installer opens
     const v = await sheet(`<h3>${esc(T("FileCompressor {0} is available", nv))}</h3>
       <p class="sub">${esc(T("You have version {0}. It downloads inside the app, then tap Install. Your settings stay.", VERSION))}</p>
@@ -1316,7 +1331,8 @@ async function checkUpdates() {
       card.querySelector("[data-ok]").onclick = () => closeSheet("ok");
       card.querySelector("[data-x]").onclick = () => closeSheet();
     });
-    if (v !== "ok") return;
+    if (v !== "ok") { storeSet("updLater", { v: nv, at: Date.now() }); return; }
+    storeSet("updLater", null);
     if (!H.updateApk) { try { window.open(apk.browser_download_url, "_blank"); } catch (_) { location.href = apk.browser_download_url; } return; }
     sheet(`<h3 id="updTitle">${esc(T("Downloading the update"))}</h3><p class="sub" id="updTx">0%</p><div class="upd-bar"><div id="updBar"></div></div>`);
     window.__gfcUpd = (f) => {
@@ -1329,7 +1345,9 @@ async function checkUpdates() {
     closeSheet();
     if (!res || !res.ok) toast(T("Couldn't download the update. Try again later."), 4500);
   } catch (_) { /* offline: say nothing */ }
+  finally { updBusy = false; }
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) maybeCheckUpdates(); });
 
 // ================================================================== Windows: updates asked and shown inside the app
 let pendingUpdate = null;
@@ -1383,7 +1401,7 @@ window.__gfc = {
   /** Android back key: returns true when the page handled it (closed a sheet or went back to Files). */
   back() { if (sheetResolve) { closeSheet(); return true; } if (SEL) { unselect(); return true; } if (paneTab === 1) { goPane(0); return true; } return false; },
   /** Called when the app comes back to the front (for example after the permission screen). */
-  resume() { drawPermission(); },
+  resume() { drawPermission(); maybeCheckUpdates(); },
   /** A run that was already going when the page opened (phone: the work goes on with the app closed). */
   adoptRun(ids) {
     if (running) return;

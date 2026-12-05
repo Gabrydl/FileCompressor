@@ -144,6 +144,13 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
+    /** 1.13.1: back to the front (from Recents, the icon, the permission screen): the page checks permission and updates again.
+     *  The WebView isn't reloaded while Android keeps the app alive, so without this the update check ran only at a cold start. */
+    override fun onResume() {
+        super.onResume()
+        if (::web.isInitialized) web.evaluateJavascript("window.__gfc&&window.__gfc.resume&&window.__gfc.resume()", null)
+    }
+
     override fun onDestroy() {
         web.destroy()
         super.onDestroy()
