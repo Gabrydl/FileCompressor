@@ -121,6 +121,9 @@
           </div>
         </div>
         <p class="help" id="amountHelp"></p>
+        <!-- 1.13: on the phone "Total max" is moved here from above the list (app.js) -->
+        <div class="cap-slot phone-only" id="capSlot"></div>
+        <p class="help phone-only">All the compressed files together will not go over this size. The heavier files are reduced more, the others a little. Files with their own size keep it.</p>
       </div>
       <div class="mode-pane" data-mode="CONVERT">
         <div class="conv-fmts">
@@ -177,6 +180,9 @@
           <div class="seg" id="themeSeg" role="radiogroup" aria-label="Appearance">
             <button data-val="auto" role="radio">System</button><button data-val="light" role="radio">Light</button><button data-val="dark" role="radio">Dark</button>
           </div>
+          <!-- 1.13: on the phone the skin and the language live here instead of the top bar -->
+          <div class="field phone-only"><span>Skin</span><div class="chips skin-chips" id="skinChips"></div></div>
+          <label class="field inline phone-only"><span>Language</span><select id="langSel" translate="no"></select></label>
           <p class="help version" id="version"></p>
         </section>
       </div>

@@ -551,3 +551,10 @@
 551|Format tylko dla tego pliku
 552|Przygotowuję podgląd…
 553|Masz wersję {0}. Pobierze się w aplikacji, potem dotknij Zainstaluj. Ustawienia zostaną.
+554|Konwertowanie {0} z {1}
+555|Dotknij pliku, żeby porównać przed i po
+556|Dotknij obrazu, żeby go powiększyć.
+557|Dotknij, żeby porównać przed i po, a potem zapisz
+558|Rozmiar, formaty i opcje z każdej karty zostaną zapisane pod tą nazwą. Przytrzymaj swój preset, żeby go zmienić lub usunąć.
+559|Do sprawdzenia: {0}. Dotknij każdy, żeby porównać, potem zapisz.
+560|Przeciągnij go poza okno do WhatsAppa, Discorda, e-maila…

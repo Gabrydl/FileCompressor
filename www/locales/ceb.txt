@@ -551,3 +551,10 @@
 551|Format para niining file lang
 552|Giandam ang preview…
 553|Naa kay bersyon {0}. Ma-download kini sulod sa app, dayon i-tap ang Install. Magpabilin ang imong mga setting.
+554|Gi-convert ang {0} sa {1}
+555|I-tap ang usa ka file aron ikumpara ang una ug human
+556|I-tap ang litrato aron makita kini nga mas dako.
+557|I-tap aron ikumpara ang una ug human, dayon i-save
+558|Ma-save niining ngalan ang gidak-on, mga format ug mga opsyon sa matag tab. Pugngi og dugay ang usa sa imong mga preset aron usbon o papason kini.
+559|{0} susihon: i-tap ang matag usa aron ikumpara, dayon i-save.
+560|I-drag kini gawas sa window ngadto sa WhatsApp, Discord, usa ka email…

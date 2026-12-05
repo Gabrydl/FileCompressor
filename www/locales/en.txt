@@ -551,3 +551,10 @@
 551|Format for this file only
 552|Preparing the preview…
 553|You have version {0}. It downloads inside the app, then tap Install. Your settings stay.
+554|Converting {0} of {1}
+555|Tap a file to compare before and after
+556|Tap a picture to see it bigger.
+557|Tap to compare before and after, then save
+558|Size, formats and the options of every tab are saved under this name. Press and hold one of your presets to change or delete it.
+559|{0} ready to check: tap each one to compare, then save.
+560|Drag it out of the window to WhatsApp, Discord, an email…

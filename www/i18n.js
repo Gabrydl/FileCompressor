@@ -17,7 +17,23 @@ function pickLang() {
   let c = "";
   try { c = (window.Desktop && window.Desktop.lang && window.Desktop.lang()) || ""; } catch (_) { /* */ }
   if (!c) try { c = localStorage.getItem("ui.lang") || ""; } catch (_) { /* */ }
+  // 1.13: nothing picked yet (the phone, or a browser): the device's own language, if the app has it
+  if (!c && !window.Desktop) c = fromDevice();
   return CODES.includes(c) ? c : "en";
+}
+/** it-IT → it, pt-BR → pt-BR, pt-AO → pt-PT, es-MX → es-419, es-ES → es-ES, fil → tl, sh → sr ("" when none fits). */
+function fromDevice() {
+  const list = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""]).map(String);
+  for (const l of list) {
+    const [base, region = ""] = l.split(/[-_]/);
+    const b = base.toLowerCase(), r = region.toUpperCase();
+    if (b === "pt") return r === "BR" ? "pt-BR" : "pt-PT";
+    if (b === "es") return r === "ES" || !r ? "es-ES" : "es-419";
+    if (b === "fil") return "tl";
+    if (b === "sh") return "sr";
+    if (CODES.includes(b)) return b;
+  }
+  return "";
 }
 export const LANG = pickLang();
 

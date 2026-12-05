@@ -551,3 +551,10 @@
 551|Muoto vain tälle tiedostolle
 552|Valmistellaan esikatselua…
 553|Sinulla on versio {0}. Se ladataan sovelluksessa, napauta sitten Asenna. Asetuksesi säilyvät.
+554|Muunnetaan {0}/{1}
+555|Napauta tiedostoa verrataksesi ennen ja jälkeen
+556|Napauta kuvaa nähdäksesi sen isompana.
+557|Napauta verrataksesi ennen ja jälkeen, sitten tallenna
+558|Koko, muodot ja jokaisen välilehden asetukset tallennetaan tällä nimellä. Pidä omaa esiasetustasi painettuna muuttaaksesi tai poistaaksesi sen.
+559|{0} tarkistettavana: napauta jokaista verrataksesi ja tallenna sitten.
+560|Vedä se ikkunasta WhatsAppiin, Discordiin, sähköpostiin…

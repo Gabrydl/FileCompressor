@@ -551,3 +551,10 @@
 551|Formát jen pro tento soubor
 552|Připravuji náhled…
 553|Máte verzi {0}. Stáhne se přímo v aplikaci, pak klepněte na Instalovat. Nastavení zůstane.
+554|Převádím {0} z {1}
+555|Klepnutím na soubor porovnáte před a po
+556|Klepnutím na obrázek ho zvětšíte.
+557|Klepnutím porovnáte před a po, pak uložte
+558|Velikost, formáty a možnosti všech karet se uloží pod tímto názvem. Podržením prstu na své předvolbě ji můžete změnit nebo smazat.
+559|Ke kontrole: {0}. Klepněte na každý, porovnejte a pak uložte.
+560|Přetáhněte ho z okna do WhatsAppu, Discordu, e-mailu…

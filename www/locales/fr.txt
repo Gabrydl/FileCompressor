@@ -551,3 +551,10 @@
 551|Format pour ce fichier seulement
 552|Préparation de l'aperçu…
 553|Vous avez la version {0}. Elle se télécharge dans l'app, puis touchez Installer. Vos réglages restent.
+554|Conversion {0} sur {1}
+555|Touche un fichier pour comparer avant et après
+556|Touche une image pour l'agrandir.
+557|Touche pour comparer avant et après, puis enregistre
+558|La taille, les formats et les options de chaque onglet sont enregistrés sous ce nom. Appuie longuement sur un de tes préréglages pour le modifier ou le supprimer.
+559|{0} à vérifier : touche chacun pour comparer, puis enregistre.
+560|Fais-le glisser hors de la fenêtre vers WhatsApp, Discord, un e-mail…

@@ -551,3 +551,10 @@
 551|Format samo za ovaj fajl
 552|Pripremam pregled…
 553|Imate verziju {0}. Preuzima se u aplikaciji, zatim dodirnite Instaliraj. Podešavanja ostaju.
+554|Pretvaranje {0} od {1}
+555|Dodirni datoteku za usporedbu prije i poslije
+556|Dodirni sliku da je vidiš veću.
+557|Dodirni za usporedbu prije i poslije, pa sačuvaj
+558|Veličina, formati i opcije svake kartice spremaju se pod ovim nazivom. Drži pritisnut jedan od svojih predložaka da ga promijeniš ili izbrišeš.
+559|Za provjeru: {0}. Dodirni svaku za usporedbu, pa sačuvaj.
+560|Odvuci je iz prozora u WhatsApp, Discord, e-mail…

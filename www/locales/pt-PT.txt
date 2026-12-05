@@ -551,3 +551,10 @@
 551|Formato só para este ficheiro
 552|A preparar a pré-visualização…
 553|Tem a versão {0}. É transferida dentro da app, depois toque em Instalar. As suas definições mantêm-se.
+554|A converter {0} de {1}
+555|Toque num ficheiro para comparar antes e depois
+556|Toque numa imagem para vê-la maior.
+557|Toque para comparar antes e depois e depois guarde
+558|Tamanho, formatos e opções de cada separador são guardados com este nome. Mantenha premida uma das suas predefinições para alterá-la ou eliminá-la.
+559|{0} para conferir: toque em cada um para comparar e depois guarde.
+560|Arraste para fora da janela, para o WhatsApp, Discord, um e-mail…

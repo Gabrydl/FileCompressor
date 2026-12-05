@@ -551,3 +551,10 @@
 551|Format para sa file na ito lang
 552|Inihahanda ang preview…
 553|Nasa bersyon {0} ka. Mada-download ito sa loob ng app, tapos i-tap ang Install. Mananatili ang mga setting mo.
+554|Kino-convert ang {0} sa {1}
+555|I-tap ang isang file para ikumpara ang bago at pagkatapos
+556|I-tap ang larawan para makita ito nang mas malaki.
+557|I-tap para ikumpara ang bago at pagkatapos, saka i-save
+558|Sine-save sa pangalang ito ang laki, mga format at mga opsyon ng bawat tab. Pindutin nang matagal ang isa sa mga preset mo para baguhin o burahin ito.
+559|{0} susuriin: i-tap ang bawat isa para ikumpara, saka i-save.
+560|I-drag ito palabas ng window papunta sa WhatsApp, Discord, isang email…

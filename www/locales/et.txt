@@ -551,3 +551,10 @@
 551|Vorming ainult sellele failile
 552|Eelvaate ettevalmistamine…
 553|Sul on versioon {0}. See laaditakse alla rakenduses, siis puuduta Installi. Seaded jäävad alles.
+554|Teisendan {0}/{1}
+555|Puuduta faili, et võrrelda enne ja pärast
+556|Puuduta pilti, et seda suuremalt näha.
+557|Puuduta, et võrrelda enne ja pärast, siis salvesta
+558|Suurus, vormingud ja kõigi vahekaartide valikud salvestatakse selle nime all. Hoia oma eelseadet all, et seda muuta või kustutada.
+559|{0} kontrollimiseks: puuduta igaüht, et võrrelda, siis salvesta.
+560|Lohista see aknast välja WhatsAppi, Discordi, e-kirja…
