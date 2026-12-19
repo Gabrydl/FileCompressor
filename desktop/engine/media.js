@@ -96,6 +96,21 @@ function input(src, s, info) {
 const X264_PRESET = { fast: "veryfast", balanced: "medium", best: "slow" };
 const VP9_SPEED = { fast: "4", balanced: "2", best: "1" };
 
+// 1.13.2: an NVIDIA graphics card encodes H.264 3-5 times faster than the processor. It is used for Fast and Balanced
+// when the size leaves room (with a tight size x264's two passes look clearly better), never for Best quality.
+// Tried once with a tiny video; any error (no card, old card or driver) means the processor, as before.
+const NV = ["-c:v", "h264_nvenc", "-tune", "hq", "-rc", "vbr", "-rc-lookahead", "32", "-spatial-aq", "1", "-temporal-aq", "1", "-bf", "3", "-b_ref_mode", "middle", "-pix_fmt", "yuv420p"];
+const NV_PRESET = { fast: "p4", balanced: "p5" };
+let nvenc = null;
+function hasNvenc() {
+  if (!nvenc) nvenc = run(["-f", "lavfi", "-i", "color=c=black:s=640x360:r=30:d=0.5", ...NV, "-preset", "p5", "-multipass", "fullres", "-b:v", "800k", "-f", "null", "-"]).then(() => true, () => false);
+  return nvenc;
+}
+async function useGpu(speed, fmt) {
+  if (process.env.GFC_NO_GPU || speed === "best" || fmt === "webm") return false;
+  return hasNvenc();
+}
+
 function containerFor(ext, want) {
   if (want && want !== "keep") return want;
   if (["mkv", "mov", "webm"].includes(ext)) return ext;
@@ -193,21 +208,42 @@ async function compressVideo(src, out, s, target, ctx) {
   const speed = s.speed || "balanced";
   const passlog = path.join(ctx.tmp, "pass");
   const nul = process.platform === "win32" ? "NUL" : "/dev/null";
-  let size = 0, tries = 0;
+  // bits for each pixel of each frame, after any resize: below 0.06 the size is tight and x264 does it better
+  const oShort = sz.side || Math.min(info.video.w || 1280, info.video.h || 720), oLong = oShort * Math.max(info.video.w || 16, info.video.h || 9) / Math.min(info.video.w || 16, info.video.h || 9);
+  let hw = (vK * 1000) / (oShort * oLong * (sz.fps || Math.min(info.video.fps || 30, 120))) >= 0.06 && await useGpu(speed, fmt);
+  let measured = false, size = 0, tries = 0;
   const notes = [];
   if (sz.side) notes.push(`${sz.side}p`);
   if (sz.fps) notes.push(`${Math.round(sz.fps)} fps`);
   for (;;) {
+    const amap = oneTrack ? "0:a:0" : "0:a";
+    const acodec = !info.audio ? ["-an"] : webm ? ["-map", amap, "-c:a", "libopus", "-b:a", `${aK}k`] : ["-map", amap, "-c:a", "aac", "-b:a", `${aK}k`];
+    const cont = fmt === "mp4" || fmt === "mov" ? ["-movflags", "+faststart"] : [];
+    if (hw) {
+      // one pass on the card; it tends to go a few % over, so it aims a little lower the first time
+      const k = Math.round(vK * (tries ? 1 : 0.95));
+      ctx.stage(tries ? "Fine-tuning size" : "Compressing");
+      try {
+        await run([...inp.args, "-map", "0:V:0", ...(vf.length ? ["-vf", vf.join(",")] : []), ...NV, "-preset", NV_PRESET[speed] || "p5", "-multipass", "fullres",
+          "-b:v", `${k}k`, "-maxrate", `${Math.round(k * 1.6)}k`, "-bufsize", `${Math.round(k * 2.5)}k`, ...acodec, ...sub.args, "-map_metadata", "0", ...cont, out],
+        { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal });
+        vK = k;   // a retry starts from the bitrate really used
+      } catch (e) {
+        if (e instanceof Skip) throw e;
+        hw = false;   // this file on the processor, as before
+        continue;
+      }
+    } else {
     const vcodec = webm
       ? ["-c:v", "libvpx-vp9", "-b:v", `${Math.round(vK)}k`, "-row-mt", "1", "-deadline", "good", "-cpu-used", VP9_SPEED[speed] || "2", "-pix_fmt", "yuv420p"]
       : ["-c:v", "libx264", "-preset", X264_PRESET[speed] || "medium", "-b:v", `${Math.round(vK)}k`, "-maxrate", `${Math.round(vK * 1.6)}k`, "-bufsize", `${Math.round(vK * 2.5)}k`, "-pix_fmt", "yuv420p"];
     const base = [...inp.args, "-map", "0:V:0", ...(vf.length ? ["-vf", vf.join(",")] : []), ...vcodec, "-passlogfile:v", passlog];
     ctx.stage(tries ? "Fine-tuning size" : "Compressing");
-    await run([...base, "-pass:v", "1", "-an", "-f", webm ? "webm" : "mp4", nul], { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal, from: 0, to: 0.45 });
-    const amap = oneTrack ? "0:a:0" : "0:a";
-    const acodec = !info.audio ? ["-an"] : webm ? ["-map", amap, "-c:a", "libopus", "-b:a", `${aK}k`] : ["-map", amap, "-c:a", "aac", "-b:a", `${aK}k`];
-    const cont = fmt === "mp4" || fmt === "mov" ? ["-movflags", "+faststart"] : [];
-    await run([...base, "-pass:v", "2", ...acodec, ...sub.args, "-map_metadata", "0", ...cont, out], { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal, from: 0.45, to: 1 });
+    // 1.13.2: the first pass only measures the video (same picture, same filters), so a retry at another bitrate reuses it
+    const first = !measured;
+    if (first) { await run([...base, "-pass:v", "1", "-an", "-f", webm ? "webm" : "mp4", nul], { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal, from: 0, to: 0.45 }); measured = true; }
+    await run([...base, "-pass:v", "2", ...acodec, ...sub.args, "-map_metadata", "0", ...cont, out], { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal, from: first ? 0.45 : 0, to: 1 });
+    }
     size = fs.statSync(out).size;
     if (size <= target * 1.02 || tries >= 2) break;
     vK = vK * (target / size) * 0.96 - (tries ? 10 : 0);
@@ -247,14 +283,23 @@ async function convertVideo(src, out, s, ctx) {
   const copyA = !info.audio || !okA || info.audioCodecs.every(c => okA.includes(c));
   const sub = subtitleArgs(info, fmt);
   const speed = s.speed || "balanced";
+  // 1.13.2: a re-encode to H.264 on the graphics card: about the same size and look as x264 CRF 21, 3 times faster
+  const hw = !copyV && await useGpu(speed, fmt);
+  const nv = [...NV, "-preset", NV_PRESET[speed] || "p5", "-cq", speed === "fast" ? "26" : "24", "-b:v", "0"];
   const v = copyV ? ["-c:v", "copy", ...(info.video.codec === "hevc" && fmt !== "mkv" ? ["-tag:v", "hvc1"] : [])]
+    : hw ? nv
     : fmt === "webm" ? ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", VP9_SPEED[speed] || "2", "-pix_fmt", "yuv420p"]
       : ["-c:v", "libx264", "-crf", speed === "best" ? "19" : "21", "-preset", X264_PRESET[speed] || "medium", "-pix_fmt", "yuv420p"];
   const a = !info.audio ? ["-an"] : copyA ? ["-c:a", "copy"] : fmt === "webm" ? ["-c:a", "libopus", "-b:a", "128k"] : ["-c:a", "aac", "-b:a", "160k"];
   ctx.stage("Converting");
-  await run([...inp.args, "-map", "0:V:0", ...(info.audio ? ["-map", "0:a"] : []), ...sub.args, ...(vf.length ? ["-vf", vf.join(",")] : []), ...v, ...a,
+  const go = (vc) => run([...inp.args, "-map", "0:V:0", ...(info.audio ? ["-map", "0:a"] : []), ...sub.args, ...(vf.length ? ["-vf", vf.join(",")] : []), ...vc, ...a,
     "-map_metadata", "0", ...(fmt === "mp4" || fmt === "mov" ? ["-movflags", "+faststart"] : []), out],
   { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal });
+  try { await go(v); } catch (e) {
+    if (!hw || e instanceof Skip) throw e;
+    // the card refused this file: the processor, as before
+    await go(["-c:v", "libx264", "-crf", "21", "-preset", X264_PRESET[speed] || "medium", "-pix_fmt", "yuv420p"]);
+  }
   return { out, size: fs.statSync(out).size, note: [inp.note, copyV ? "Not re-encoded: no quality lost" : "", info.audioCodecs.length > 1 ? `${info.audioCodecs.length} audio tracks kept` : "", sub.note].filter(Boolean).join(". ") };
 }
 

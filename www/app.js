@@ -3,7 +3,7 @@
 import { icon } from "./icons.js";
 import { T, languageButton, LANGS, LANG, setLanguage } from "./i18n.js";
 
-const VERSION = "1.13.1";
+const VERSION = "1.13.2";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KB = 1024, MB = 1024 * 1024;
@@ -84,7 +84,7 @@ function mockHost() {
 // ================================================================== icons in the static page
 document.querySelectorAll("[data-ic]").forEach(el => { el.outerHTML = icon(el.dataset.ic); });
 // 1.13 phone: "Total max" goes from above the list to Settings › How small, next to the size of each file
-if (PHONE) $("capSlot").append($("totalCap"));
+$("capSlot").append($("totalCap"));
 // 1.13: the phone engine can't trim fonts inside PDFs, so that switch isn't shown at all (it was in the PDF tab)
 if (CAN.pdfFonts === false) { const f = document.querySelector('[data-opt="pdfFonts"]'); if (f) f.closest("label").classList.add("hidden"); }
 
@@ -696,22 +696,23 @@ function rowHtml(it) {
   else if (g != null && s.mode === "SIZE" && it.size <= s.targetBytes && s.skipSmaller) sub += T(", already below the size you picked");
   else if (ALLOC.has(it.id)) sub += T(", about {0} to stay within the total", human(g));
   else if (g != null) sub += T(", about {0} when done", human(g));
-  if (it.status === "waiting" && !running && PHONE) {
-    // 1.13 phone: no boxes in the row (the name needs the room): size → estimate, the format if it changes; tap opens the file's sheet
+  const conv = s.mode === "CONVERT";
+  if (it.status === "waiting" && !running) {
+    // 1.13.2: no boxes in the row: the file's own size and format are set on the right (click the file). The row only says
+    // what will happen: size → estimate when compressing, the new format when converting (or one a preset picks).
     sub = KIND_NAME[it.kind] + (det ? " · " + esc(det) : "");
     const fk = FMT_OF[it.kind], fmt = fk ? s[fk[0]] : "keep";
-    const below = g != null && s.mode === "SIZE" && it.size <= s.targetBytes && s.skipSmaller;
+    const below = !conv && g != null && s.mode === "SIZE" && it.size <= s.targetBytes && s.skipSmaller;
     const signed = it.info && it.info.signed && (it.kind === "pdf" || it.kind === "office");
-    sizes = `<b>${human(it.size)}</b>` + (signed ? `<span class="est-note">${esc(T(", will be left untouched").replace(/^,\s*/, ""))}</span>`
+    const tag = fmt && fmt !== "keep" ? `<span class="fmt-tag">${esc(fmt.toUpperCase())}</span>` : "";
+    sizes = `<b class="osize-m">${human(it.size)}</b>` + (signed ? `<span class="est-note">${esc(T(", will be left untouched").replace(/^,\s*/, ""))}</span>`
       : below ? `<span class="est-note">${esc(T(", already below the size you picked").replace(/^,\s*/, ""))}</span>`
-      : g != null ? `<span class="arrow">→</span><b class="est${ownSize(it) ? " set" : ""}">${human(g)}</b>` : "")
-      + (fmt && fmt !== "keep" ? `<span class="fmt-tag">${esc(fmt.toUpperCase())}</span>` : "");
-  } else if (it.status === "waiting" && !running) {
-    // its own size, typed right here (empty = the setting on the right, or its share of the total)
-    const c = ownControls(it);
-    sizes = `<b class="osize-m">${human(it.size)}</b><span class="arrow">→</span>${c.size}${c.fmt || `<span class="own-fmt-gap"></span>`}`;
+      : conv ? (tag ? `<span class="arrow">→</span>${tag}` : "")
+      : (g != null ? `<span class="arrow">→</span><b class="est${ownSize(it) ? " set" : ""}"${ALLOC.has(it.id) ? ` title="${esc(T("Total max"))}"` : ""}>${human(g)}</b>` : "") + tag);
   }
-  const acts = PHONE ? "" : (it.status === "waiting" && !running ?`<button class="btn small primary one-go" data-act="go" title="${esc(T("Compress only this file"))}">${esc(T("Compress"))}</button><button class="btn small convert one-go" data-act="conv" title="${esc(T("Convert only this file"))}">${esc(T("Convert"))}</button>` : "")
+  // one button, the colour and name of what will happen: Compress (blue), or Convert (green) when Convert is picked on the right
+  const acts = PHONE ? "" : (it.status === "waiting" && !running
+    ? `<button class="btn small ${conv ? "convert" : "primary"} one-go" data-act="${conv ? "conv" : "go"}" title="${esc(conv ? T("Convert only this file") : T("Compress only this file"))}">${esc(conv ? T("Convert") : T("Compress"))}</button>` : "")
     + `<button class="icon-btn row-more" data-act="more" aria-label="${esc(T("Details"))}" title="${esc(T("Details"))}">${icon("more")}</button>`;
   const fill = it.status === "done" || it.status === "review" ? Math.max(1.5, it.newSize / it.oldSize * 100) : 100;
   const goalPct = g != null && it.status === "waiting" ? Math.min(100, g / it.size * 100) : null;
@@ -769,7 +770,6 @@ function patchRow(it, statusChanged, shrink = true) {
   if (sm && it.status === "working") sm.textContent = (it.stage || T("Working")) + "… " + Math.round((it.progress || 0) * 100) + "%";
 }
 $("list").onclick = (e) => {
-  if (e.target.closest(".own-size, .own-fmt")) return;
   const li = e.target.closest(".row");
   if (!li) return;
   const it = items.find(i => i.id === +li.dataset.id);
@@ -781,63 +781,12 @@ $("list").onclick = (e) => {
   if (it.status === "waiting" && !running && !PHONE) select(it);
   else if (it.status === "review") reviewSheet(it); else itemSheet(it);
 };
-/** The size typed for one file (empty = the setting for all files, or its share of the total). unitOnly: only the unit changed. */
-function setOwnSize(it, value, unit, unitOnly) {
-  const o = { ...(it.over || {}) };
-  const v = parseFloat(value);
-  if (unitOnly) {
-    it.unitPick = unit;
-    // same amount in the other unit (20 MB -> 20480 KB)
-    if (ownSize(it)) { const b = targetBytes(o); o.targetSize = unit === "KB" ? Math.max(1, Math.round(b / KB)) : Math.max(0.01, Math.round(b / MB * 100) / 100); o.sizeUnit = unit; }
-  } else if (v > 0) { o.mode = "SIZE"; o.targetSize = v; o.sizeUnit = unit; }
-  else if (o.mode === "SIZE") { delete o.mode; delete o.targetSize; delete o.sizeUnit; }
-  it.over = o;
-}
-/** The format picked for one file (the same as for all files = no own format). */
-function setOwnFmt(it, k, value) {
-  const o = { ...(it.over || {}) };
-  if (value === BASE[k]) delete o[k]; else o[k] = value;
-  it.over = o;
-}
-/** The size box and the format list of one file (in the row on a computer, in the file's sheet on the phone). */
-function ownControls(it) {
-  const o = it.over || {}, g = goal(it), set = ownSize(it);
-  const unit = (set && o.sizeUnit) || it.unitPick || (it.size < MB ? "KB" : "MB");
-  const ph = g != null ? (unit === "KB" ? Math.max(1, Math.round(g / KB)) : Math.round(g / MB * 10) / 10) : "";
-  const size = `<span class="own-size${set ? " set" : ""}"${PHONE ? "" : ` title="${esc(T("Size for this file only. Leave it empty to use the setting on the right."))}"`}><input type="number" min="0" step="any" inputmode="decimal" data-own-size value="${set ? esc(o.targetSize) : ""}" placeholder="${ph}" aria-label="${esc(T("Size for this file only"))}"><select data-own-unit aria-label="${esc(T("Unit"))}"><option${unit === "KB" ? " selected" : ""}>KB</option><option${unit === "MB" ? " selected" : ""}>MB</option></select></span>`;
-  const fk = FMT_OF[it.kind];
-  let fmt = "";
-  if (fk) {
-    const cur = eff(it)[fk[0]] || "keep", mine = !!(it.over && it.over[fk[0]]);
-    const ext = (it.name.split(".").pop() || "").toUpperCase();
-    fmt = `<select class="own-fmt${mine ? " set" : ""}" data-own-fmt="${fk[0]}" title="${esc(T("Format for this file only"))}" aria-label="${esc(T("Format for this file only"))}">${fk[1].map(f => `<option value="${f}"${f === cur ? " selected" : ""}>${f === "keep" ? esc(ext || T("Keep original")) : f.toUpperCase()}</option>`).join("")}</select>`;
-  }
-  return { size, fmt };
-}
 // a click outside the list and the settings (or Esc) goes back to the settings for all files
 document.addEventListener("click", (e) => {
   if (!SEL || e.target.closest("#list, #settings, .sheet, #sheet, .toast, #paneTabs, .action")) return;
   unselect();
 }, true);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && SEL && !sheetResolve) unselect(); });
-$("list").addEventListener("change", (e) => {
-  const fs = e.target.closest(".own-fmt");
-  if (fs) {
-    const it = items.find(i => i.id === +fs.closest(".row").dataset.id);
-    if (!it || running) return;
-    setOwnFmt(it, fs.dataset.ownFmt, fs.value);
-    if (SEL === it) drawSettings();
-    drawList();
-    return;
-  }
-  const box = e.target.closest(".own-size");
-  const li = box && box.closest(".row");
-  const it = li && items.find(i => i.id === +li.dataset.id);
-  if (!it || running) return;
-  setOwnSize(it, box.querySelector("input").value, box.querySelector("select").value, e.target.tagName === "SELECT");
-  drawList();
-});
-$("list").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-own-size]")) e.target.blur(); });
 $("list").addEventListener("dragstart", (e) => {
   const li = e.target.closest(".row");
   const it = li && items.find(i => i.id === +li.dataset.id);
@@ -865,9 +814,10 @@ function drawAction() {
   if (running) {
     const k = items.filter(i => i.run && i.status !== "waiting" && i.status !== "working").length;
     const n = items.filter(i => i.run).length;
-    const cur = items.find(i => i.status === "working");
+    const now = items.filter(i => i.status === "working"), cur = now[0];
     const at = Math.min(k + 1, n);
-    $("summary").innerHTML = `<b>${esc(runMode === "CONVERT" ? T("Converting {0} of {1}", at, n) : T("Compressing {0} of {1}", at, n))}</b>${cur ? esc(cur.name) : ""}`;
+    // 1.13.2: on a computer a few photos, songs or PDFs go at the same time: the first one's name, then "+2"
+    $("summary").innerHTML = `<b>${esc(runMode === "CONVERT" ? T("Converting {0} of {1}", at, n) : T("Compressing {0} of {1}", at, n))}</b>${cur ? esc(cur.name) + (now.length > 1 ? ` +${now.length - 1}` : "") : ""}`;
     $("goText").textContent = T("Abort");
     go.disabled = false;
     const frac = (k + (cur ? cur.progress || 0 : 0)) / Math.max(1, n);
@@ -1022,11 +972,7 @@ async function itemSheet(it) {
 
   let opts = "";
   if (waiting && PHONE) {
-    // 1.13 phone: what the row had (own size, own format, Compress / Convert only this file) is here
-    if (!S.perFile) {
-      const c = ownControls(it);
-      opts += `<h4>Size for this file</h4><div class="own-line">${c.size}${c.fmt ? `<label class="own-fmt-l"><span>Save as</span>${c.fmt}</label>` : ""}</div>`;
-    }
+    // 1.13.2 phone: the file's own size and format are in Settings (this file only), like on a computer
     acts.unshift({ v: "sel", ic: "sliders", t: T("Settings for this file only") });
   }
   if (waiting) {
@@ -1059,18 +1005,11 @@ async function itemSheet(it) {
   }
   const v = await sheet(`<h3>${esc(it.name)}</h3><p class="sub">${esc(sub)}${det ? `<br>${esc(det)}` : ""}</p>${opts}
     <div class="acts">${acts.map(a => `<button class="item ${a.cls || ""}" data-v="${a.v}">${icon(a.ic)}<span>${esc(a.t)}</span></button>`).join("")}</div>
-    ${waiting && PHONE ? `<div class="go-one"><button class="btn primary" data-v="go">${esc(T("Compress only this file"))}</button><button class="btn convert" data-v="conv">${esc(T("Convert only this file"))}</button></div>` : ""}
+    ${waiting && PHONE ? (eff(it).mode === "CONVERT" ? `<div class="go-one"><button class="btn convert" data-v="conv">${esc(T("Convert only this file"))}</button></div>`
+      : `<div class="go-one"><button class="btn primary" data-v="go">${esc(T("Compress only this file"))}</button></div>`) : ""}
     ${waiting && opts ? `<div class="btns"><button class="btn small ${PHONE ? "ghost" : "primary"}" data-v="ok">Done</button></div>` : ""}`,
   card => {
     card.querySelectorAll("[data-v]").forEach(b => { b.onclick = () => closeSheet(b.dataset.v); });
-    // the phone's own size and format boxes (the same rules as in a computer's row)
-    const own = card.querySelector(".own-size");
-    if (own) own.onchange = (e) => {
-      setOwnSize(it, own.querySelector("input").value, own.querySelector("select").value, e.target.tagName === "SELECT");
-      own.classList.toggle("set", ownSize(it));
-    };
-    const of = card.querySelector(".own-fmt");
-    if (of) of.onchange = () => { setOwnFmt(it, of.dataset.ownFmt, of.value); of.classList.toggle("set", !!(it.over && it.over[of.dataset.ownFmt])); };
     card.querySelectorAll("[data-k]").forEach(c => { c.onchange = () => { it.opts = { ...(it.opts || {}), [c.dataset.k]: c.checked }; }; });
     card.querySelectorAll("[data-trim]").forEach(inp => {
       inp.onchange = () => {

@@ -154,69 +154,87 @@ class Runner {
     this.ctrl = new AbortController();
     const signal = this.ctrl.signal;
     const outRoot = base.outputDir;
-    let done = 0, saved = 0;
+    const tally = { done: 0, saved: 0 };
     try {
+      // 1.13.2: photos, songs, PDFs and Office files go a few at a time (each uses one or two cores); a video uses
+      // every core, so it runs alone: the ones before it finish first, the ones after it wait
+      const LIGHT = Math.max(2, Math.min(4, Math.floor(os.cpus().length / 2)));
+      const active = new Set();
       for (const it of items) {
         if (signal.aborted) { this.send("item", { id: it.id, status: "skipped", reason: skipReason("stopped") }); continue; }
-        const s = { ...base, ...(it.over || {}), ...(it.trim || {}) };
-        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "FileCompressor-"));
-        const send = (patch) => this.send("item", { id: it.id, ...patch });
-        let lastP = -1;
-        const ctx = {
-          tmp, signal,
-          stage: (t) => send({ status: "working", stage: t }),
-          progress: (p) => { const r = Math.round(p * 100); if (r !== lastP) { lastP = r; send({ progress: p }); } },
-        };
-        send({ status: "working", stage: "Starting", progress: 0 });
-        try {
-          const st = fs.statSync(it.path);
-          const ext = path.extname(it.path).slice(1).toLowerCase();
-          const tmpOut = path.join(tmp, "out." + (ext || "bin"));
-          const wanted = s.mode === "PERCENT" ? st.size * s.percent / 100 : s.mode === "SIZE" ? s.targetBytes : 0;
-          // something else than size was asked (trim, exact pixels, no EXIF, mono, grey...): never skip as "already small"
-          const extra = !!(it.trim && (it.trim.trimStart || it.trim.trimEnd)) || (it.kind === "image" && (s.photoResize || s.photoStripExif)) || (it.kind === "audio" && s.audioMono) || (it.kind === "pdf" && s.pdfGray);
-          let target = wanted;
-          let r;
-          if (s.mode === "CONVERT") {
-            if (it.kind === "pdf" || it.kind === "office") throw new Skip("cannot convert");
-            r = it.kind === "video" ? await media.convertVideo(it.path, tmpOut, s, ctx)
-              : it.kind === "audio" ? await media.convertAudio(it.path, tmpOut, s, ctx)
-                : await image.convert(it.path, tmpOut, s, ctx);
-          } else {
-            if (s.mode === "SIZE" && st.size <= wanted) {
-              if (s.skipSmaller !== false && !extra) throw new Skip("below target");
-              target = st.size * (it.kind === "pdf" || it.kind === "office" ? 1 : 0.95);
-            }
-            const fn = { video: media.compressVideo, audio: media.compressAudio, image: image.compress, pdf: pdf.compress, office: office.compress }[it.kind];
-            r = await fn(it.path, tmpOut, s, target, ctx);
-            if (r.size >= st.size && !extra) throw new Skip("already well compressed");
-          }
-          done++; saved += Math.max(0, st.size - r.size);
-          if (s.preview) {
-            // keep the result aside until the user looks at it and says "Save"
-            const keep = path.join(PREVIEW_ROOT, it.id + "-" + Date.now());
-            fs.mkdirSync(keep, { recursive: true });
-            const held = path.join(keep, path.basename(it.path, path.extname(it.path)) + "_compressed" + path.extname(r.out));
-            moveFile(r.out, held);
-            send({ status: "review", progress: 1, newSize: r.size, oldSize: st.size, held, note: r.note || "" });
-          } else {
-            const f = finalize(it, r.out, s);
-            send({ status: "done", progress: 1, newSize: r.size, oldSize: st.size, out: f.dest, origTo: f.origTo, note: [r.note, f.note].filter(Boolean).join(". ") });
-          }
-        } catch (e) {
-          if (e instanceof Skip) send({ status: "skipped", reason: skipReason(e.message) });
-          else {
-            const msg = String((e && e.message) || e);
-            send({ status: "failed", error: msg, why: diagnose(msg, it.kind) });
-          }
-        } finally {
-          fs.rm(tmp, { recursive: true, force: true }, () => {});
-        }
+        const heavy = it.kind === "video";
+        if (heavy) await Promise.all(active);
+        else while (active.size >= LIGHT) await Promise.race(active);
+        if (signal.aborted) { this.send("item", { id: it.id, status: "skipped", reason: skipReason("stopped") }); continue; }
+        const job = this.one(it, base, signal, tally)
+          .catch((e) => this.send("item", { id: it.id, status: "failed", error: String((e && e.message) || e) }))
+          .finally(() => active.delete(job));
+        active.add(job);
+        if (heavy) await job;
       }
+      await Promise.all(active);
     } finally {
       this.running = false;
-      this.send("finished", { done, saved, stopped: signal.aborted, outRoot, preview: !!base.preview });
+      this.send("finished", { done: tally.done, saved: tally.saved, stopped: signal.aborted, outRoot, preview: !!base.preview });
       this.ctrl = null;
+    }
+  }
+
+  /** One file, from start to "done" / "skipped" / "failed". Never throws. */
+  async one(it, base, signal, tally) {
+    const s = { ...base, ...(it.over || {}), ...(it.trim || {}) };
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "FileCompressor-"));
+    const send = (patch) => this.send("item", { id: it.id, ...patch });
+    let lastP = -1;
+    const ctx = {
+      tmp, signal,
+      stage: (t) => send({ status: "working", stage: t }),
+      progress: (p) => { const r = Math.round(p * 100); if (r !== lastP) { lastP = r; send({ progress: p }); } },
+    };
+    send({ status: "working", stage: "Starting", progress: 0 });
+    try {
+      const st = fs.statSync(it.path);
+      const ext = path.extname(it.path).slice(1).toLowerCase();
+      const tmpOut = path.join(tmp, "out." + (ext || "bin"));
+      const wanted = s.mode === "PERCENT" ? st.size * s.percent / 100 : s.mode === "SIZE" ? s.targetBytes : 0;
+      // something else than size was asked (trim, exact pixels, no EXIF, mono, grey...): never skip as "already small"
+      const extra = !!(it.trim && (it.trim.trimStart || it.trim.trimEnd)) || (it.kind === "image" && (s.photoResize || s.photoStripExif)) || (it.kind === "audio" && s.audioMono) || (it.kind === "pdf" && s.pdfGray);
+      let target = wanted;
+      let r;
+      if (s.mode === "CONVERT") {
+        if (it.kind === "pdf" || it.kind === "office") throw new Skip("cannot convert");
+        r = it.kind === "video" ? await media.convertVideo(it.path, tmpOut, s, ctx)
+          : it.kind === "audio" ? await media.convertAudio(it.path, tmpOut, s, ctx)
+            : await image.convert(it.path, tmpOut, s, ctx);
+      } else {
+        if (s.mode === "SIZE" && st.size <= wanted) {
+          if (s.skipSmaller !== false && !extra) throw new Skip("below target");
+          target = st.size * (it.kind === "pdf" || it.kind === "office" ? 1 : 0.95);
+        }
+        const fn = { video: media.compressVideo, audio: media.compressAudio, image: image.compress, pdf: pdf.compress, office: office.compress }[it.kind];
+        r = await fn(it.path, tmpOut, s, target, ctx);
+        if (r.size >= st.size && !extra) throw new Skip("already well compressed");
+      }
+      tally.done++; tally.saved += Math.max(0, st.size - r.size);
+      if (s.preview) {
+        // keep the result aside until the user looks at it and says "Save"
+        const keep = path.join(PREVIEW_ROOT, it.id + "-" + Date.now());
+        fs.mkdirSync(keep, { recursive: true });
+        const held = path.join(keep, path.basename(it.path, path.extname(it.path)) + "_compressed" + path.extname(r.out));
+        moveFile(r.out, held);
+        send({ status: "review", progress: 1, newSize: r.size, oldSize: st.size, held, note: r.note || "" });
+      } else {
+        const f = finalize(it, r.out, s);
+        send({ status: "done", progress: 1, newSize: r.size, oldSize: st.size, out: f.dest, origTo: f.origTo, note: [r.note, f.note].filter(Boolean).join(". ") });
+      }
+    } catch (e) {
+      if (e instanceof Skip) send({ status: "skipped", reason: skipReason(e.message) });
+      else {
+        const msg = String((e && e.message) || e);
+        send({ status: "failed", error: msg, why: diagnose(msg, it.kind) });
+      }
+    } finally {
+      fs.rm(tmp, { recursive: true, force: true }, () => {});
     }
   }
 }

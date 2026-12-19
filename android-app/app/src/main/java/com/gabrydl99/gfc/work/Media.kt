@@ -212,14 +212,15 @@ object Media {
                 listOf("-c:v", "libx264", "-preset", X264_PRESET[speed] ?: "medium", "-b:v", "${vK.roundToInt()}k", "-maxrate", "${(vK * 1.6).roundToInt()}k", "-bufsize", "${(vK * 2.5).roundToInt()}k", "-pix_fmt", "yuv420p")
             val base = inp.args + listOf("-map", "0:V:0") + (if (vf.isNotEmpty()) listOf("-vf", vf.joinToString(",")) else emptyList()) + vcodec + listOf("-passlogfile", passlog)
             ctx.stage(if (tries > 0) "Fine-tuning size" else "Compressing")
-            Ff.run(base + listOf("-pass", "1", "-an", "-f", "null", "-"), ctx, dur, 0.0, 0.45)
+            // 1.13.2: the first pass only measures the video (same picture, same filters), so a retry at another bitrate reuses it
+            if (tries == 0) Ff.run(base + listOf("-pass", "1", "-an", "-f", "null", "-"), ctx, dur, 0.0, 0.45)
             val acodec = when {
                 info.audio == null -> listOf("-an")
                 webm -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "libopus", "-b:a", "${aK}k")
                 else -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "aac", "-b:a", "${aK}k")
             }
             val cont = if (fmt == "mp4" || fmt == "mov") listOf("-movflags", "+faststart") else emptyList()
-            Ff.run(base + listOf("-pass", "2") + acodec + sub.args + listOf("-map_metadata", "0") + cont + listOf(out.absolutePath), ctx, dur, 0.45, 1.0)
+            Ff.run(base + listOf("-pass", "2") + acodec + sub.args + listOf("-map_metadata", "0") + cont + listOf(out.absolutePath), ctx, dur, if (tries > 0) 0.0 else 0.45, 1.0)
             size = out.length()
             if (size <= target * 1.02 || tries >= 2) break
             vK = vK * (target / size) * 0.96 - (if (tries > 0) 10 else 0)
