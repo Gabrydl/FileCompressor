@@ -73,14 +73,14 @@ object Media {
         if (b > 0 && b - a < 0.5) throw Fail("the trim leaves less than half a second")
         return Trim(a, b, if (b > 0) b - a else 0.0)
     }
-    /** Input arguments with the trim applied, and the length of what is kept. */
-    private class Input(val args: List<String>, val dur: Double, val trimmed: Boolean, val note: String)
+    /** Input arguments with the trim applied, and the length of what is kept ([start]/[end] in seconds for the video chip, 0 = not cut). */
+    private class Input(val args: List<String>, val dur: Double, val trimmed: Boolean, val note: String, val start: Double = 0.0, val end: Double = 0.0)
     private fun input(src: File, s: Settings, info: Info): Input {
         val t = trimOf(s, info) ?: return Input(listOf("-i", src.absolutePath), info.duration, false, "")
         fun fmt(x: Double): String { val m = floor(x / 60).toInt(); val sec = "%.1f".format(java.util.Locale.US, x - m * 60); return "$m:${sec.padStart(4, '0')}" }
         val args = (if (t.a > 0) listOf("-ss", "%.3f".format(java.util.Locale.US, t.a)) else emptyList()) + listOf("-i", src.absolutePath) +
             (if (t.dur > 0) listOf("-t", "%.3f".format(java.util.Locale.US, t.dur)) else emptyList())
-        return Input(args, if (t.dur > 0) t.dur else info.duration - t.a, true, "Trimmed ${fmt(t.a)}–${fmt(t.b)}")
+        return Input(args, if (t.dur > 0) t.dur else info.duration - t.a, true, "Trimmed ${fmt(t.a)}–${fmt(t.b)}", t.a, if (t.dur > 0) t.b else 0.0)
     }
 
     // ------------------------------------------------------------------ choices
@@ -200,27 +200,51 @@ object Media {
         val webm = fmt == "webm"
         val speed = s.speed
         val passlog = File(ctx.tmp, "pass").absolutePath
+        // 1.13.2: bits for each pixel of each frame, after any resize: from 0.06 up the phone's video chip does it in a
+        // fraction of the time (same rule as the NVIDIA card on Windows); below that the size is tight and x264 does it better
+        val vw = if (vi.w > 0) vi.w else 1280
+        val vh = if (vi.h > 0) vi.h else 720
+        val oShort = if (sz.side > 0) sz.side.toDouble() else min(vw, vh).toDouble()
+        val oLong = oShort * max(vw, vh) / min(vw, vh)
+        val oFps = if (sz.fps > 0) sz.fps else min(if (vi.fps > 0) vi.fps else 30.0, 120.0)
+        var hw = (vK * 1000) / (oShort * oLong * oFps) >= 0.06 && !oneTrack && HwVideo.usable(speed, fmt, info)
+        var measured = false
         var size = 0L
         var tries = 0
         val notes = mutableListOf<String>()
         if (sz.side > 0) notes.add("${sz.side}p")
         if (sz.fps > 0) notes.add("${sz.fps.roundToInt()} fps")
         while (true) {
-            val vcodec = if (webm)
-                listOf("-c:v", "libvpx-vp9", "-b:v", "${vK.roundToInt()}k", "-row-mt", "1", "-deadline", "good", "-cpu-used", VP9_SPEED[speed] ?: "2", "-pix_fmt", "yuv420p")
-            else
-                listOf("-c:v", "libx264", "-preset", X264_PRESET[speed] ?: "medium", "-b:v", "${vK.roundToInt()}k", "-maxrate", "${(vK * 1.6).roundToInt()}k", "-bufsize", "${(vK * 2.5).roundToInt()}k", "-pix_fmt", "yuv420p")
-            val base = inp.args + listOf("-map", "0:V:0") + (if (vf.isNotEmpty()) listOf("-vf", vf.joinToString(",")) else emptyList()) + vcodec + listOf("-passlogfile", passlog)
             ctx.stage(if (tries > 0) "Fine-tuning size" else "Compressing")
-            // 1.13.2: the first pass only measures the video (same picture, same filters), so a retry at another bitrate reuses it
-            if (tries == 0) Ff.run(base + listOf("-pass", "1", "-an", "-f", "null", "-"), ctx, dur, 0.0, 0.45)
-            val acodec = when {
-                info.audio == null -> listOf("-an")
-                webm -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "libopus", "-b:a", "${aK}k")
-                else -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "aac", "-b:a", "${aK}k")
+            if (hw) {
+                // one run on the chip; it tends to go a few % over, so it aims a little lower the first time
+                val k = vK * (if (tries > 0) 1.0 else 0.95)
+                try {
+                    HwVideo.encode(HwVideo.Job(src, out, inp.start, inp.end, sz.side, sz.fps, k.roundToInt(), if (info.audio != null) aK else 0), ctx)
+                    vK = k   // a retry starts from the bitrate really used
+                } catch (e: Skip) {
+                    throw e
+                } catch (e: Exception) {
+                    hw = false   // this file on the processor, as before
+                    continue
+                }
+            } else {
+                val vcodec = if (webm)
+                    listOf("-c:v", "libvpx-vp9", "-b:v", "${vK.roundToInt()}k", "-row-mt", "1", "-deadline", "good", "-cpu-used", VP9_SPEED[speed] ?: "2", "-pix_fmt", "yuv420p")
+                else
+                    listOf("-c:v", "libx264", "-preset", X264_PRESET[speed] ?: "medium", "-b:v", "${vK.roundToInt()}k", "-maxrate", "${(vK * 1.6).roundToInt()}k", "-bufsize", "${(vK * 2.5).roundToInt()}k", "-pix_fmt", "yuv420p")
+                val base = inp.args + listOf("-map", "0:V:0") + (if (vf.isNotEmpty()) listOf("-vf", vf.joinToString(",")) else emptyList()) + vcodec + listOf("-passlogfile", passlog)
+                // 1.13.2: the first pass only measures the video (same picture, same filters), so a retry at another bitrate reuses it
+                val first = !measured
+                if (first) { Ff.run(base + listOf("-pass", "1", "-an", "-f", "null", "-"), ctx, dur, 0.0, 0.45); measured = true }
+                val acodec = when {
+                    info.audio == null -> listOf("-an")
+                    webm -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "libopus", "-b:a", "${aK}k")
+                    else -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "aac", "-b:a", "${aK}k")
+                }
+                val cont = if (fmt == "mp4" || fmt == "mov") listOf("-movflags", "+faststart") else emptyList()
+                Ff.run(base + listOf("-pass", "2") + acodec + sub.args + listOf("-map_metadata", "0") + cont + listOf(out.absolutePath), ctx, dur, if (first) 0.45 else 0.0, 1.0)
             }
-            val cont = if (fmt == "mp4" || fmt == "mov") listOf("-movflags", "+faststart") else emptyList()
-            Ff.run(base + listOf("-pass", "2") + acodec + sub.args + listOf("-map_metadata", "0") + cont + listOf(out.absolutePath), ctx, dur, if (tries > 0) 0.0 else 0.45, 1.0)
             size = out.length()
             if (size <= target * 1.02 || tries >= 2) break
             vK = vK * (target / size) * 0.96 - (if (tries > 0) 10 else 0)
@@ -281,10 +305,39 @@ object Media {
             else -> listOf("-c:a", "aac", "-b:a", "160k")
         }
         ctx.stage("Converting")
+        // 1.13.2: a re-encode to H.264 MP4 on the phone's video chip, like the NVIDIA card on Windows; any error: x264 as before.
+        // AAC sound is copied, any other becomes AAC 160k (what ffmpeg does below for sound MP4 can't hold)
+        if (!copyV && HwVideo.usable(speed, fmt, info)) {
+            try {
+                HwVideo.encode(HwVideo.Job(src, out, inp.start, inp.end, side and 1.inv(), fps, chipKbps(vi, side, fps, speed, info),
+                    if (au != null && au.codec != "aac") 160 else 0), ctx)
+                return Result(out, out.length(), listOf(inp.note, tracksNote(info), sub.note).filter { it.isNotEmpty() }.joinToString(". "))
+            } catch (e: Skip) {
+                throw e
+            } catch (_: Exception) {
+                ctx.progress(0.0)
+            }
+        }
         Ff.run(inp.args + listOf("-map", "0:V:0") + (if (au != null) listOf("-map", "0:a") else emptyList()) + sub.args +
             (if (vf.isNotEmpty()) listOf("-vf", vf.joinToString(",")) else emptyList()) + v + a + listOf("-map_metadata", "0") +
             (if (fmt == "mp4" || fmt == "mov") listOf("-movflags", "+faststart") else emptyList()) + listOf(out.absolutePath), ctx, inp.dur)
         return Result(out, out.length(), listOf(inp.note, if (copyV) "Not re-encoded: no quality lost" else "", tracksNote(info), sub.note).filter { it.isNotEmpty() }.joinToString(". "))
+    }
+
+    /**
+     * Bitrate for a re-encode on the video chip with no size goal. The chip has no constant-quality mode like x264's CRF,
+     * and needs more bits for the same look: 0.12 bits per pixel per frame (0.09 for Fast), about what x264 CRF 21 gives
+     * on phone videos, never more than the original file uses.
+     */
+    private fun chipKbps(vi: VInfo, side: Int, fps: Double, speed: String, info: Info): Int {
+        val w = if (vi.w > 0) vi.w else 1280
+        val h = if (vi.h > 0) vi.h else 720
+        val short = if (side > 0) side.toDouble() else min(w, h).toDouble()
+        val long = short * max(w, h) / min(w, h)
+        val f = if (fps > 0) fps else min(if (vi.fps > 0) vi.fps else 30.0, 120.0)
+        var k = short * long * f * (if (speed == "fast") 0.09 else 0.12) / 1000
+        if (info.bitrate > 0) k = min(k, info.bitrate.toDouble())
+        return max(300.0, k).roundToInt()
     }
 
     // ------------------------------------------------------------------ audio

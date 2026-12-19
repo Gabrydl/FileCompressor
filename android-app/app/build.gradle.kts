@@ -53,4 +53,8 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.0.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // 1.13.2: videos on the phone's own H.264 chip (HwVideo.kt). 1.9.3 is the last Media3 that builds with compileSdk 35
+    implementation("androidx.media3:media3-transformer:1.9.3")
+    implementation("androidx.media3:media3-effect:1.9.3")
+    implementation("androidx.media3:media3-common:1.9.3")
 }
