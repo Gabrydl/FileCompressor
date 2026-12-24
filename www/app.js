@@ -1,9 +1,9 @@
 // FileCompressor: the user interface, the same on Windows (window.Desktop, desktop/preload.js) and on Android
 // (window.Host, host.js). In a browser it runs with a pretend engine for testing.
 import { icon } from "./icons.js";
-import { T, languageButton, LANGS, LANG, setLanguage } from "./i18n.js";
+import { T, languageButton, LANGS, LANG, setLanguage, beforeLanguage } from "./i18n.js";
 
-const VERSION = "1.13.2";
+const VERSION = "1.14.0";
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const KB = 1024, MB = 1024 * 1024;
@@ -75,7 +75,7 @@ function mockHost() {
     historyClear: async () => true, restore: async () => ({ ok: true, path: "C:\\x\\file" }),
     thumb: async (it) => it.kind === "audio" || it.kind === "office" ? null : "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="112" height="84"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${it.kind === "pdf" ? "#fff" : "#3d6b4a"}"/><stop offset="1" stop-color="${it.kind === "pdf" ? "#ddd" : "#d8c98a"}"/></linearGradient></defs><rect width="112" height="84" fill="url(#g)"/></svg>`),
     look: async (it) => (it.kind === "pdf" || it.kind === "office" ? { type: "opened" } : { type: it.kind === "image" ? "image" : it.kind, url: it.kind === "image" ? "logo.png" : "" }),
-    openWith: () => {}, dirExists: (p) => !String(p).startsWith("X:"), rememberOutDir: () => {}, savedOutDir: () => "",
+    openWith: () => {}, dirExists: (p) => !String(p).startsWith("X:"), dirExistsLater: async (p) => !String(p).startsWith("X:"), rememberOutDir: () => {}, savedOutDir: () => "",
     paste: async () => ({ files: [], skipped: [], empty: true }), startDrag: () => {}, notify: () => {}, focused: () => true, explorerMenu: async () => true,
     openPath: () => {}, showItem: () => {}, openFolder: () => {}, setTheme: () => {}, ready: () => {},
   };
@@ -148,10 +148,20 @@ function save() {
 var lastSavedOut = "";
 /** Windows: the save folder can disappear (disk unplugged, folder deleted): then nothing is compressed until it is back or another is chosen. */
 var outMissing = false;
-function checkOut() {
-  if (!H.dirExists) return;
-  const m = !H.dirExists(BASE.outputDir);
+function setOutMissing(m) {
   if (m !== outMissing) { outMissing = m; if (typeof drawSettings === "function") { drawSettings(); drawAction(); } }
+}
+function checkOut() {
+  if (H.dirExists) setOutMissing(!H.dirExists(BASE.outputDir));
+}
+/** The regular check (timer, back to the window): the page doesn't wait for the disk, and nothing is asked while hidden. */
+var outAsking = false;
+async function checkOutLater() {
+  if (!H.dirExistsLater || document.hidden || outAsking) return;
+  const d = BASE.outputDir;
+  outAsking = true;
+  try { const there = await H.dirExistsLater(d); if (d === BASE.outputDir) setOutMissing(!there); }
+  finally { outAsking = false; }
 }
 function outOk() { checkOut(); return !outMissing; }
 const targetBytes = (s) => (+s.targetSize || 0) * (s.sizeUnit === "KB" ? KB : MB);
@@ -376,8 +386,8 @@ document.querySelectorAll("[data-pref]").forEach(el => {
 $("selAll").onclick = () => unselect();
 $("changeFolder").onclick = async () => { const d = await H.chooseOutDir(S.outputDir); if (d) { S.outputDir = d; save(); outMissing = false; checkOut(); drawSettings(); drawAction(); } };
 if (H.onOutMissing) H.onOutMissing(() => { outMissing = true; drawSettings(); drawAction(); toast(T("The save folder isn't available: choose another one or reconnect the disk."), 4500); });
-window.addEventListener("focus", () => checkOut());
-setInterval(() => { if (!running) checkOut(); }, 4000);
+window.addEventListener("focus", () => checkOutLater());
+setInterval(() => { if (!running) checkOutLater(); }, 4000);
 $("openFolder").onclick = () => H.openFolder(S.outputDir);
 $("totalMax").oninput = () => { const v = parseFloat($("totalMax").value); S.totalMax = v > 0 ? v : ""; save(); $("totalCap").classList.toggle("on", capBytes() > 0); drawRecipe(); drawList(); };
 $("totalUnit").onchange = () => { S.totalUnit = $("totalUnit").value; save(); drawSettings(); drawList(); };
@@ -420,7 +430,7 @@ function drawSkins() {
 $("skinChips").onclick = (e) => { const b = e.target.closest("[data-skin]"); if (b) setSkin(b.dataset.skin); };
 // 1.13 phone: the language as a list in Settings (the flag button is in the top bar only on a computer)
 $("langSel").innerHTML = LANGS.map(([c, n]) => `<option value="${c}"${c === LANG ? " selected" : ""}>${esc(n)}</option>`).join("");
-$("langSel").onchange = () => setLanguage($("langSel").value);
+$("langSel").onchange = () => { setLanguage($("langSel").value); $("langSel").value = LANG; };
 function setSkin(id) {
   BASE.skin = id; save();
   const root = document.documentElement;
@@ -545,6 +555,23 @@ function select(it) {
 }
 function unselect() { if (SEL) select(null); }
 
+// 1.13.4: another language loads the page again: the list, each file's settings and the results waiting for "Save" are kept
+// (on the phone the engine keeps the list, so only each file's own settings are put back)
+const ENGINE_LIST = H.platform === "android";
+let ownKept = new Map();
+beforeLanguage(() => {
+  if (running && !ENGINE_LIST) { toast(T("Wait for the list to finish.")); return false; }
+  try { sessionStorage.setItem("gfc.list", JSON.stringify({ items: items.map(({ thumb, ...i }) => i), seq, lastRun })); } catch (_) { /* */ }
+});
+function listBack() {
+  let k = null;
+  try { k = JSON.parse(sessionStorage.getItem("gfc.list")); sessionStorage.removeItem("gfc.list"); } catch (_) { /* */ }
+  if (!k) return;
+  if (ENGINE_LIST) { ownKept = new Map(k.items.map(({ id, over, opts, trim }) => [id, { over, opts, trim }])); return; }
+  ({ items, seq, lastRun } = k);
+  detect(items.filter(i => !i.info)).then(() => loadThumbs(items));
+}
+
 function addFiles(files, skipped = []) {
   const have = new Set(items.map(i => i.path));
   const added = [];
@@ -553,7 +580,7 @@ function addFiles(files, skipped = []) {
     have.add(f.path);
     const id = f.id != null ? f.id : ++seq;   // the phone's engine numbers its files itself
     if (f.id != null) seq = Math.max(seq, f.id);
-    const it = { ...f, id, status: "waiting", progress: 0 };
+    const it = { ...f, id, status: "waiting", progress: 0, ...(ENGINE_LIST && ownKept.get(id)) };
     items.push(it); added.push(it);
   }
   if (files.length && !added.length && !skipped.length) toast(T("Already in the list."));
@@ -653,34 +680,46 @@ const ownSize = (it) => !!(it.over && it.over.mode === "SIZE" && +it.over.target
 /**
  * "Total max": the waiting files together must not go over it. Files with their own size keep it; the others share what is left:
  * each gets k * size^0.8 (so the heavy ones are cut harder, the light ones a little), never more than the setting on the right asks.
- * 3% is kept aside because a video can end up a little over its target.
+ * 3% is kept aside because a video can end up a little over its target. No file goes under 2% of its size: when the limit
+ * would need that, it can't be reached (capFail): the bar says so and the files keep their normal goal.
  */
-let ALLOC = new Map();
+let ALLOC = new Map(), capFail = false;
 function allocate() {
   if (running) return;
-  ALLOC = new Map();
+  ALLOC = new Map(); capFail = false;
   const cap = capBytes();
   if (!cap) return;
-  const list = items.filter(i => i.status === "waiting");
+  // (files that only change format have no size to respect)
+  const list = items.filter(i => i.status === "waiting" && eff(i).mode !== "CONVERT");
   let fixed = 0;
   const auto = [];
   for (const it of list) { if (ownSize(it)) fixed += baseGoal(it) ?? it.size; else auto.push(it); }
-  if (!auto.length) return;
-  const budget = Math.max(0, cap * 0.97 - fixed);
   const lim = (it) => baseGoal(it) ?? it.size;
+  const least = (it) => Math.min(lim(it), it.size * 0.02);
+  const leastAll = auto.reduce((a, i) => a + least(i), 0);
+  capFail = fixed + leastAll > cap;
+  if (!auto.length || capFail) return;
+  const budget = Math.max(leastAll, cap * 0.97 - fixed);
   if (auto.reduce((a, i) => a + lim(i), 0) <= budget) return;   // it already fits with the normal setting
   const w = (it) => Math.pow(Math.max(1, it.size), 0.8);
-  const total = (k) => auto.reduce((a, i) => a + Math.min(lim(i), k * w(i)), 0);
+  const share = (i, k) => Math.max(least(i), Math.min(lim(i), k * w(i)));
+  const total = (k) => auto.reduce((a, i) => a + share(i, k), 0);
   let lo = 0, hi = 1;
   while (total(hi) < budget && hi < 1e15) hi *= 2;
   for (let n = 0; n < 80; n++) { const m = (lo + hi) / 2; if (total(m) > budget) hi = m; else lo = m; }
-  for (const it of auto) ALLOC.set(it.id, Math.max(it.size * 0.02, Math.min(lim(it), lo * w(it))));
+  for (const it of auto) ALLOC.set(it.id, share(it, lo));
+}
+/** True when the settings ask for another format than the one the file has: then it is converted even if it is already small enough. */
+function otherFormat(it, s) {
+  const want = FMT_OF[it.kind] ? s[FMT_OF[it.kind][0]] : "keep", ext = (it.name.match(/\.([^.]+)$/) || ["", ""])[1].toLowerCase();
+  return !!want && want !== "keep" && want !== ({ jpeg: "jpg", jfif: "jpg", m4v: "mp4", aac: "m4a" }[ext] || ext);
 }
 function goal(it) { return ALLOC.has(it.id) ? ALLOC.get(it.id) : baseGoal(it); }
 const FMT_OF = { video: ["videoFormat", ["keep", "mp4", "mkv", "mov", "webm", "mp3", "m4a"]], image: ["imageFormat", ["keep", "jpg", "png", "webp"]], audio: ["audioFormat", ["keep", "mp3", "m4a", "ogg", "opus"]] };
 function rowHtml(it) {
   const s = eff(it);
   const g = goal(it);
+  const small = g != null && s.mode === "SIZE" && it.size <= s.targetBytes && s.skipSmaller, onlyFormat = small && otherFormat(it, s);
   const det = infoLine(it);
   let sub = KIND_NAME[it.kind] + (det ? " · " + esc(det) : "");
   let sizes = "";
@@ -693,7 +732,8 @@ function rowHtml(it) {
   } else if (it.status === "failed") sub = icon("info", "status-ic") + esc(it.why ? it.why.title : T("Failed"));
   else if (it.status === "skipped") sub = esc(it.reason || T("Skipped"));
   else if (it.info && it.info.signed && (it.kind === "pdf" || it.kind === "office")) sub += T(", will be left untouched");
-  else if (g != null && s.mode === "SIZE" && it.size <= s.targetBytes && s.skipSmaller) sub += T(", already below the size you picked");
+  else if (onlyFormat) { /* the new format is shown next to the size */ }
+  else if (small) sub += T(", already below the size you picked");
   else if (ALLOC.has(it.id)) sub += T(", about {0} to stay within the total", human(g));
   else if (g != null) sub += T(", about {0} when done", human(g));
   const conv = s.mode === "CONVERT";
@@ -702,12 +742,12 @@ function rowHtml(it) {
     // what will happen: size → estimate when compressing, the new format when converting (or one a preset picks).
     sub = KIND_NAME[it.kind] + (det ? " · " + esc(det) : "");
     const fk = FMT_OF[it.kind], fmt = fk ? s[fk[0]] : "keep";
-    const below = !conv && g != null && s.mode === "SIZE" && it.size <= s.targetBytes && s.skipSmaller;
+    const below = small && !onlyFormat;
     const signed = it.info && it.info.signed && (it.kind === "pdf" || it.kind === "office");
     const tag = fmt && fmt !== "keep" ? `<span class="fmt-tag">${esc(fmt.toUpperCase())}</span>` : "";
     sizes = `<b class="osize-m">${human(it.size)}</b>` + (signed ? `<span class="est-note">${esc(T(", will be left untouched").replace(/^,\s*/, ""))}</span>`
       : below ? `<span class="est-note">${esc(T(", already below the size you picked").replace(/^,\s*/, ""))}</span>`
-      : conv ? (tag ? `<span class="arrow">→</span>${tag}` : "")
+      : conv || onlyFormat ? (tag ? `<span class="arrow">→</span>${tag}` : "")
       : (g != null ? `<span class="arrow">→</span><b class="est${ownSize(it) ? " set" : ""}"${ALLOC.has(it.id) ? ` title="${esc(T("Total max"))}"` : ""}>${human(g)}</b>` : "") + tag);
   }
   // one button, the colour and name of what will happen: Compress (blue), or Convert (green) when Convert is picked on the right
@@ -804,6 +844,7 @@ $("saveAllBtn").onclick = () => saveAllReviews();
 
 // ================================================================== action bar
 function drawAction() {
+  $("totalCap").classList.remove("err");
   $("goBtn").classList.remove("convert-run");
   const waiting = items.filter(i => i.status === "waiting");
   const reviews = items.filter(i => i.status === "review");
@@ -844,7 +885,8 @@ function drawAction() {
   const total = waiting.reduce((a, i) => a + i.size, 0);
   const est = waiting.reduce((a, i) => a + (goal(i) ?? i.size), 0);
   const verb = BASE.mode === "CONVERT" ? T("Convert") : T("Compress");
-  $("summary").innerHTML = `<b>${waiting.length === 1 ? T("1 file, {0}", human(total)) : T("{0} files, {1}", waiting.length, human(total))}</b>${BASE.mode === "CONVERT" ? T("Format change only") : T("About {0} when done", human(est))}${S.preview ? T(", checked before saving") : ""}`;
+  $("summary").innerHTML = `<b>${waiting.length === 1 ? T("1 file, {0}", human(total)) : T("{0} files, {1}", waiting.length, human(total))}</b>${BASE.mode === "CONVERT" ? T("Format change only") : T("About {0} when done", human(est))}${S.preview ? T(", checked before saving") : ""}${capFail ? `<span class="cap-fail">${esc(T("This total can't be reached with these files."))}</span>` : ""}`;
+  $("totalCap").classList.toggle("err", capFail);
   $("goText").textContent = `${verb} ${waiting.length === 1 ? T("1 file") : T("{0} files", waiting.length)}`;
   go.classList.toggle("convert-run", BASE.mode === "CONVERT");
 }
@@ -884,9 +926,9 @@ H.onItem((d) => {
   if (!it) return;
   const changed = d.status && d.status !== it.status;
   Object.assign(it, d);
-  if (changed && (d.status === "done" || d.status === "review")) { saved += Math.max(0, d.oldSize - d.newSize); doneN++; }
+  if (changed && (running || ENGINE_LIST) && (d.status === "done" || d.status === "review")) { saved += Math.max(0, d.oldSize - d.newSize); doneN++; }
   patchRow(it, changed);
-  drawAction();
+  if (changed && !running && !ENGINE_LIST) drawList(); else drawAction();   // saved by the question before an update
 });
 H.onFinished((d) => {
   running = false;
@@ -896,10 +938,11 @@ H.onFinished((d) => {
   items.forEach(i => { if (i.status === "working") i.status = "waiting"; });
   if (d.crashed) items.forEach(i => { if (i.run && i.status === "waiting") { i.status = "failed"; i.why = { title: T("Not enough memory"), causes: [T("The file is very large (for example a huge photo or PDF) and the engine stopped.")], tips: [T("Close other programs and try again, or process this file on its own.")] }; } });
   drawList();
+  if (laterPaths.length) { const p = laterPaths; laterPaths = []; H.expand(p).then(r => addFiles(r.files, r.skipped)); }
   if (d.missing) { items.forEach(i => { if (i.run && i.status === "waiting") i.run = false; }); drawList(); return; }
   const msg = d.crashed ? T("The engine stopped unexpectedly.") : d.stopped ? T("Stopped.") : reviews ? (PHONE ? T("{0} ready to check: tap each one to compare, then save.", reviews) : T("{0} ready to check: click each one to compare, then save.", reviews)) : lastRun.done ? (lastRun.done === 1 ? T("Done: 1 file, {0} saved.", human(lastRun.saved)) : T("Done: {0} files, {1} saved.", lastRun.done, human(lastRun.saved))) : T("Finished.");
   toast(msg, 3600);
-  if (pendingUpdate) setTimeout(() => desktopUpdate(pendingUpdate), 2500);
+  if (pendingUpdate) setTimeout(() => { if (pendingUpdate) desktopUpdate(pendingUpdate); }, 2500);
   setTimeout(retryUpdateCheck, 2500);   // phone: an update found while the list was running
   if (!d.stopped && !d.crashed) {
     if (S.sound) chime();
@@ -1196,7 +1239,9 @@ window.addEventListener("drop", async (e) => {
   addFiles(r.files, r.skipped);
 });
 if (H.onNote) H.onNote((t) => toast(t, 4000));
-if (H.onOpen) H.onOpen(async (paths) => { if (running && !PHONE) return; const r = await H.expand(paths); addFiles(r.files, r.skipped); if (PHONE) goPane(0); });
+// files sent with the right-click menu during a run: added when it is over
+let laterPaths = [];
+if (H.onOpen) H.onOpen(async (paths) => { if (running && !PHONE) { laterPaths.push(...paths); toast(T("The new files are added as soon as the list is finished."), 4000); return; } const r = await H.expand(paths); addFiles(r.files, r.skipped); if (PHONE) goPane(0); });
 
 // keyboard: Ctrl+O add files, Ctrl+V paste files or a screenshot
 const typing = () => { const a = document.activeElement; return a && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.tagName === "TEXTAREA"); };
@@ -1247,8 +1292,12 @@ function isNewer(a, b) { const x = verTuple(a), y = verTuple(b); for (let k = 0;
 const UPD_EVERY = 3 * 3600e3, UPD_LATER = 12 * 3600e3;
 let updLast = 0, updBusy = false, updWaiting = false;
 function maybeCheckUpdates() { if (Date.now() - updLast >= UPD_EVERY) checkUpdates(); }
-/** A check that was skipped (sheet open, list running) is done now. */
-function retryUpdateCheck() { if (updWaiting && !running && !sheetResolve) { updWaiting = false; setTimeout(checkUpdates, 800); } }
+/** A check that was skipped (sheet open, list running) is done now; on Windows, an update found then is offered now. */
+function retryUpdateCheck() {
+  if (running || sheetResolve) return;
+  if (updWaiting) { updWaiting = false; setTimeout(checkUpdates, 800); }
+  if (pendingUpdate) setTimeout(() => { if (pendingUpdate) desktopUpdate(pendingUpdate); }, 800);
+}
 async function checkUpdates() {
   if (H.platform !== "android" || updBusy) return;
   updBusy = true;
@@ -1291,7 +1340,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) mayb
 // ================================================================== Windows: updates asked and shown inside the app
 let pendingUpdate = null;
 async function desktopUpdate(u) {
-  if (running || sheetResolve) { pendingUpdate = u; return; }   // asked again when the list is done
+  if (running || sheetResolve) { pendingUpdate = u; return; }   // asked again when the list is done or the box is closed
   pendingUpdate = null;
   const v = await sheet(`<h3>${esc(T("FileCompressor {0} is available", u.version))}</h3>
     <p class="sub">${esc(u.portable ? T("You have version {0}. This is the portable version: download the new zip and unpack it over this folder; your settings stay.", u.current)
@@ -1300,10 +1349,11 @@ async function desktopUpdate(u) {
     card.querySelector("[data-ok]").onclick = () => closeSheet("ok");
     card.querySelector("[data-x]").onclick = () => closeSheet();
   });
-  if (v !== "ok") return;
+  if (v !== "ok") { if (sheetResolve) pendingUpdate = u; return; }   // another box took its place: not a "Later"
   if (u.portable) { H.installUpdate(); return; }
   sheet(`<h3 id="updTitle">${esc(T("Downloading the update"))}</h3><p class="sub" id="updTx">0%</p><div class="upd-bar"><div id="updBar"></div></div>`);
   const ok = await H.installUpdate();
+  if (ok === "later") { closeSheet(); return; }   // results still to save: the user wants to look at them first
   if (!ok) { closeSheet(); toast(T("Couldn't download the update. Try again later."), 4500); }
 }
 if (H.onUpdate) {
@@ -1330,6 +1380,7 @@ if (PHONE) {
 drawPresets();
 setSkin(skinOf());
 drawSettings();
+listBack();
 drawList();
 save();
 drawPermission();

@@ -558,3 +558,10 @@
 558|Koko, muodot ja jokaisen välilehden asetukset tallennetaan tällä nimellä. Pidä omaa esiasetustasi painettuna muuttaaksesi tai poistaaksesi sen.
 559|{0} tarkistettavana: napauta jokaista verrataksesi ja tallenna sitten.
 560|Vedä se ikkunasta WhatsAppiin, Discordiin, sähköpostiin…
+561|Tätä yhteiskokoa ei voi saavuttaa näillä tiedostoilla.
+562|Uudet tiedostot lisätään heti, kun lista valmistuu.
+563|Tallenna ne
+564|Joitakin tuloksia ei ole vielä tallennettu.
+565|Tallennetaanko ne valittuun kansioon vai hylätäänkö ne? Alkuperäiset säilyvät koskemattomina kummassakin tapauksessa.
+566|Tilaääni tallennettu stereona
+567|Android pysäytti työn: avaa sovellus ja aloita uudelleen.

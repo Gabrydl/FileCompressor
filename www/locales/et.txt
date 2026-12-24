@@ -558,3 +558,10 @@
 558|Suurus, vormingud ja kõigi vahekaartide valikud salvestatakse selle nime all. Hoia oma eelseadet all, et seda muuta või kustutada.
 559|{0} kontrollimiseks: puuduta igaüht, et võrrelda, siis salvesta.
 560|Lohista see aknast välja WhatsAppi, Discordi, e-kirja…
+561|Nende failidega ei ole seda kogusuurust võimalik saavutada.
+562|Uued failid lisatakse kohe, kui loend lõpeb.
+563|Salvesta need
+564|Mõned tulemused pole veel salvestatud.
+565|Kas salvestada need valitud kausta või loobuda neist? Originaalid jäävad mõlemal juhul puutumata.
+566|Ruumiline heli salvestatud stereona
+567|Android peatas töö: ava rakendus ja alusta uuesti.

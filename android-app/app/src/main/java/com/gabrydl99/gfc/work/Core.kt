@@ -73,6 +73,8 @@ class Settings(private val j: JSONObject) {
 
 /** One file being worked on: progress, stage, stop button and a private work folder. */
 class Ctx(val item: Engine.Item, val tmp: File, private val cancellable: Boolean = true) {
+    /** Over this many bytes the engines try again, and say so when it can't be reached. */
+    @Volatile var limit = Double.MAX_VALUE
     val aborted: Boolean get() = cancellable && Engine.abortRequested
     fun stage(t: String) { item.stage = t }
     fun progress(p: Double) { item.progress = p.coerceIn(0.0, 1.0) }

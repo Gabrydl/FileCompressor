@@ -558,3 +558,10 @@
 558|Rozmiar, formaty i opcje z każdej karty zostaną zapisane pod tą nazwą. Przytrzymaj swój preset, żeby go zmienić lub usunąć.
 559|Do sprawdzenia: {0}. Dotknij każdy, żeby porównać, potem zapisz.
 560|Przeciągnij go poza okno do WhatsAppa, Discorda, e-maila…
+561|Z tymi plikami nie da się osiągnąć tego łącznego rozmiaru.
+562|Nowe pliki zostaną dodane, gdy tylko lista się skończy.
+563|Zapisz je
+564|Niektóre wyniki nie są jeszcze zapisane.
+565|Zapisać je w wybranym folderze czy odrzucić? Oryginały w obu przypadkach pozostają nietknięte.
+566|Dźwięk przestrzenny zapisany jako stereo
+567|Android zatrzymał pracę: otwórz aplikację i zacznij ponownie.

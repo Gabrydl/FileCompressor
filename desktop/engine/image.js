@@ -143,7 +143,7 @@ async function compressAnimated(src, out, s, target, ctx, m, fmt, why = "") {
   fs.writeFileSync(out, best.buf);
   const notes = [why || `Animation kept (${m.pages} frames)`];
   if (best.scale < 1) notes.push(`Resized to ${Math.round(m.width * best.scale)}×${Math.round(fh * best.scale)}`);
-  if (best.buf.length > target * 1.05) notes.push("Couldn't fully reach the target without ruining the animation");
+  if (best.buf.length > ctx.limit) notes.push("Couldn't fully reach the target without ruining the animation");
   return { out, size: best.buf.length, note: notes.join(", ") };
 }
 
@@ -153,6 +153,17 @@ async function tiffPages(src) {
     const m = await sharp(src, { failOn: "none", limitInputPixels: false }).metadata();
     return m.format === "tiff" && m.pages > 1 ? m : null;
   } catch (_) { return null; }
+}
+/** True when every page is as big as the first (the way up counted): joining others pads the smaller ones with black. */
+async function samePageSizes(src, m) {
+  let first = "";
+  for (let p = 0; p < m.pages; p++) {
+    const pm = await sharp(src, { failOn: "none", limitInputPixels: false, page: p }).metadata();
+    const size = pm.orientation >= 5 ? `${pm.height}x${pm.width}` : `${pm.width}x${pm.height}`;
+    if (!first) first = size;
+    else if (size !== first) return false;
+  }
+  return true;
 }
 async function renderPages(src, m, scale, q, bilevel) {
   const pages = [];
@@ -176,6 +187,7 @@ async function compressPages(src, out, s, target, ctx, m) {
   const orig = fs.statSync(src).size;
   const asked = s.imageFormat && s.imageFormat !== "keep" ? s.imageFormat.toUpperCase() : "";
   const bilevel = m.bitsPerSample === 1 || m.compression === "ccittfax4" || m.compression === "ccittfax3";
+  if (!(await samePageSizes(src, m))) throw new Skip("Multi-page TIFF with pages of different sizes: left untouched");
   ctx.stage(`Compressing ${m.pages} pages`);
   const cap = s.photoResize ? Math.min(1, (+s.photoW || Infinity) / m.width, (+s.photoH || Infinity) / (m.pageHeight || m.height)) : 1;
   let best = null, scale = cap;
@@ -198,7 +210,7 @@ async function compressPages(src, out, s, target, ctx, m) {
   const notes = [`All ${m.pages} pages kept`];
   if (asked) notes.push(`kept as TIFF: ${asked} can hold only one page`);
   if (best.scale < 1) notes.push(`Resized to ${Math.round(m.width * best.scale)} px wide`);
-  if (best.buf.length > target * 1.05) notes.push("Couldn't fully reach the target without ruining the pages");
+  if (best.buf.length > ctx.limit) notes.push("Couldn't fully reach the target without ruining the pages");
   return { out, size: best.buf.length, note: notes.join(", ") };
 }
 
@@ -259,7 +271,7 @@ async function compress(src, out, s, target, ctx) {
   if (s.photoStripExif && o.meta.exif) notes.push(hasGps(o.meta.exif) ? "GPS location and EXIF removed" : "EXIF removed");
   if (best.palette) notes.push("Reduced to 256 colors");
   if (best.scale < 1) notes.push(`Resized to ${Math.round(o.w * best.scale)}×${Math.round(o.h * best.scale)}`);
-  if (best.buf.length > target * 1.05) notes.push("Couldn't fully reach the target without ruining the picture");
+  if (best.buf.length > ctx.limit) notes.push("Couldn't fully reach the target without ruining the picture");
   return { out, size: best.buf.length, note: notes.join(", ") };
 }
 
@@ -306,7 +318,10 @@ async function shrinkBuffer(buf, { maxDim, quality, keepPng }) {
   const img = sharp(buf, { failOn: "none", limitInputPixels: 400e6 });
   const meta = await img.metadata();
   const s = Math.min(1, maxDim / Math.max(meta.width || 1, meta.height || 1));
-  let p = sharp(buf, { failOn: "none", limitInputPixels: 400e6 }).rotate();
+  // A phone stores an upright photo lying down, with a "turn me" tag, and the document has the picture's box for the file
+  // as it is: the pixels stay as they are and keep the tag (turning them here made the picture turned and cut).
+  let p = sharp(buf, { failOn: "none", limitInputPixels: 400e6 });
+  if (meta.orientation > 1) p = p.withExif({ IFD0: { Orientation: String(meta.orientation) } });
   if (s < 1) p = p.resize(Math.round(meta.width * s), Math.round(meta.height * s), { kernel: "lanczos3" });
   if (keepPng || meta.hasAlpha) return { buf: await p.png({ palette: true, quality: 90, compressionLevel: 9, effort: 7 }).toBuffer(), fmt: "png" };
   return { buf: await p.flatten({ background: "#ffffff" }).jpeg({ quality, mozjpeg: true }).toBuffer(), fmt: "jpg" };

@@ -8,12 +8,10 @@ const { pathToFileURL } = require("url");
 const { Readable } = require("stream");
 const updater = require("./updater");
 // the engine; if its files are missing (an update or a repair still copying them) the app says so instead of crashing
-let expand, inspect, finalize, restore, PREVIEW_ROOT, ALL_EXT, media, image, pdf, engineError = null;
+let expand, finalize, restore, TEMP_WORK, ALL_EXT, media, engineError = null;
 try {
-  ({ expand, inspect, finalize, restore, PREVIEW_ROOT, ALL_EXT } = require("./engine/index"));
+  ({ expand, finalize, restore, TEMP_WORK, ALL_EXT } = require("./engine/index"));
   media = require("./engine/media");
-  image = require("./engine/image");
-  pdf = require("./engine/pdf");
 } catch (e) { engineError = e; }
 
 const WWW = path.join(__dirname, "www");
@@ -94,8 +92,115 @@ function serveFile(f, range) {
 }
 function share(file) { const t = Math.random().toString(36).slice(2) + Date.now().toString(36); shared.set(t, file); return "app://filecompressor/__file/" + t + "/" + encodeURIComponent(path.basename(file)); }
 
-let win = null, worker = null, readyForFiles = false, pendingPaths = [];
+// ------------------------------------------------------------------ half-made files, small pictures and results waiting for "Save"
+// 1.13.4: in a hidden folder inside the save folder, not in TEMP on C: (it filled up small disks); each running copy of the
+// program has its own part, deleted when it closes. What a crash left behind goes at the next start.
+const WORK = ".fc-work";
+const workDirs = new Set();
+let outNow = null;
+function workDir() {
+  if (outNow === null) outNow = savedOut();
+  const out = outDirOf(outNow);
+  for (const base of [outExists(out) ? out : "", app.getPath("userData")]) {
+    if (!base) continue;
+    const top = path.join(base, WORK), dir = path.join(top, String(process.pid));
+    try {
+      if (workDirs.has(dir) && fs.existsSync(dir)) return dir;
+      fs.mkdirSync(dir, { recursive: true });
+      workDirs.add(dir);
+      if (process.platform === "win32") execFile("attrib.exe", ["+h", top], { windowsHide: true }, () => {});
+      return dir;
+    } catch (_) { /* read-only: the next one */ }
+  }
+  const dir = path.join(TEMP_WORK, String(process.pid));
+  fs.mkdirSync(dir, { recursive: true });
+  workDirs.add(dir);
+  return dir;
+}
+function workSub(name) { const d = path.join(workDir(), name); fs.mkdirSync(d, { recursive: true }); return d; }
+function cleanWork() {
+  for (const dir of workDirs) {
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (_) { /* still open: at the next start */ }
+    try { fs.rmdirSync(path.dirname(dir)); } catch (_) { /* another copy of the program is using it */ }
+  }
+  workDirs.clear();
+}
+/** What earlier sessions left: work folders of programs no longer running, and up to 1.13.3 the folders and Setup files in TEMP. */
+async function cleanOld() {
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+  const list = async (d) => { try { return await fs.promises.readdir(d); } catch (_) { return []; } };
+  const del = (f) => fs.promises.rm(f, { recursive: true, force: true }).catch(() => {});
+  for (const top of [path.join(outDirOf(savedOut()), WORK), path.join(app.getPath("userData"), WORK), TEMP_WORK]) {
+    for (const n of await list(top)) if (/^\d+$/.test(n) && !alive(+n)) await del(path.join(top, n));
+    await fs.promises.rmdir(top).catch(() => {});
+  }
+  const tmp = app.getPath("temp");
+  for (const n of await list(tmp)) if (/^FileCompressor-([A-Za-z0-9]{6}|preview|Setup-[\d.]+\.exe(\.part)?)$/.test(n)) await del(path.join(tmp, n));
+  if (!updating) await del(updater.folder());
+}
+
+// results kept aside until "Save" (check before saving): result file -> the file it comes from
+const held = new Map();
+/** Closing or updating would lose them: ask first. False = the user changed their mind (or a save failed). */
+async function askHeld() {
+  if (!held.size) return true;
+  const r = await dialog.showMessageBox(win, { type: "question", buttons: [T("Save them"), T("Discard"), T("Cancel")], defaultId: 0, cancelId: 2, noLink: true,
+    title: "FileCompressor", message: T("Some results are not saved yet."), detail: T("Save them in the folder you chose, or discard them? Originals stay untouched either way.") });
+  if (r.response === 1) return true;   // (deleted with the work folder, when the program really closes)
+  if (r.response !== 0) return false;
+  for (const [file, h] of [...held]) {
+    try {
+      const out = outDirOf(outNow || savedOut());
+      if (!outExists(out)) throw new Error(T("Save folder not found"));
+      const f = saveHeld(h.it, file, h.d, { ...h.settings, outputDir: out });
+      if (win) win.webContents.send("item", { id: h.it.id, status: "done", out: f.dest, origTo: f.origTo, held: "" });
+    } catch (e) {
+      L.log("error", `couldn't save ${h.it.name}: ${e.message || e}`);
+      dialog.showErrorBox("FileCompressor", T("Couldn't save it: {0}", `${h.it.name} (${e.message || e})`));
+      return false;
+    }
+  }
+  return true;
+}
+function saveHeld(it, file, d, settings) {
+  const f = finalize(it, file, settings);
+  held.delete(file);
+  if (settings.history !== false) addHistory(it, { out: f.dest, origTo: f.origTo, oldSize: d.oldSize, newSize: d.newSize });
+  return f;
+}
+
+// ------------------------------------------------------------------ looking inside files (details, small pictures) in a process of its own
+// 1.13.4: decoding an iPhone photo takes over a second, and here it froze the window
+let reader = null, readerIdle = 0, askSeq = 0;
+const asked = new Map();
+function ask(what, ...args) {
+  if (!reader) {
+    const p = reader = utilityProcess.fork(path.join(__dirname, "engine", "reader.js"), [], { serviceName: "FileCompressor reader", stdio: "ignore" });
+    p.on("message", (m) => {
+      const a = asked.get(m.id);
+      asked.delete(m.id);
+      if (a) { if (m.error === undefined) a.resolve(m.ok); else a.reject(new Error(m.error)); }
+      // it goes away when nobody needs it, with the memory it took
+      clearTimeout(readerIdle);
+      if (!asked.size) readerIdle = setTimeout(() => { if (!asked.size && reader === p) { reader = null; p.kill(); } }, 30000);
+    });
+    p.on("exit", () => {
+      if (reader === p) reader = null;
+      for (const [id, a] of [...asked]) if (a.p === p) { asked.delete(id); a.reject(new Error("the reader stopped (out of memory)")); }
+    });
+    p.postMessage({ ffmpeg: FFMPEG });
+  }
+  const p = reader, id = ++askSeq;
+  return new Promise((resolve, reject) => { asked.set(id, { p, resolve, reject }); p.postMessage({ id, what, args }); });
+}
+const inspect = (file, kind) => ask("inspect", file, kind).catch(() => ({}));
+const image = { previewPng: async (f, side) => Buffer.from(await ask("previewPng", f, side)), inspect: (f) => ask("inspect", f, "image") };
+const pdf = { renderPage: async (f, page, side) => { const r = await ask("renderPage", f, page, side); return { png: Buffer.from(r.png), pages: r.pages }; } };
+
+let win = null, worker = null, readyForFiles = false, stopping = false;
 const argPaths = (argv) => argv.slice(1).filter(a => a && !a.startsWith("-") && fs.existsSync(a) && path.resolve(a) !== path.resolve(app.getPath("exe")) && path.resolve(a) !== __dirname);
+// files to add as soon as the page can take them
+let pendingPaths = argPaths(process.argv);
 
 const stateFile = () => path.join(app.getPath("userData"), "window.json");
 const loadState = () => { try { return JSON.parse(fs.readFileSync(stateFile(), "utf8")); } catch (_) { return {}; } };
@@ -123,14 +228,24 @@ function createWindow() {
   win.loadURL("app://filecompressor/index.html");
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: "deny" }; });
   win.webContents.on("will-navigate", (e, url) => { if (!url.startsWith("app://filecompressor/")) e.preventDefault(); });
+  // (a page that is loading, at the start or after a language change, can't take files yet)
+  win.webContents.on("did-start-navigation", (d) => { if (d.isMainFrame && !d.isSameDocument) readyForFiles = false; });
+  let asking = false;
   win.on("close", async (e) => {
     saveState();
+    if (!worker && !held.size) return;
+    e.preventDefault();
+    if (asking) return;
+    asking = true;
     if (worker) {
-      e.preventDefault();
       const r = await dialog.showMessageBox(win, { type: "question", buttons: [T("Keep working"), T("Stop and close")], defaultId: 0, cancelId: 0,
         title: "FileCompressor", message: T("Files are still being compressed."), detail: T("Stop now? Originals that were not finished stay untouched.") });
-      if (r.response === 1) { try { worker.kill(); } catch (_) { /* */ } worker = null; win.destroy(); }
+      if (r.response !== 1) { asking = false; return; }
+      stopping = true;
+      if (worker) worker.kill();
     }
+    if (await askHeld()) win.destroy();
+    asking = false;
   });
   win.on("closed", () => { win = null; });
 }
@@ -138,11 +253,12 @@ function createWindow() {
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", (_e, argv) => {
+    const p = argPaths(argv);
+    if (!win || !readyForFiles) pendingPaths.push(...p);
+    else if (p.length) win.webContents.send("open-paths", p);
     if (!win) return;
     if (win.isMinimized()) win.restore();
     win.focus();
-    const p = argPaths(argv);
-    if (p.length) win.webContents.send("open-paths", p);
   });
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
@@ -159,10 +275,10 @@ else {
         return new Response(await fs.promises.readFile(file), { headers: { "content-type": MIME[path.extname(file).slice(1)] || "application/octet-stream" } });
       } catch (_) { return new Response("Not found", { status: 404 }); }
     });
-    pendingPaths = argPaths(process.argv);
-    fs.rm(PREVIEW_ROOT, { recursive: true, force: true }, () => {});
     createWindow();
+    setTimeout(cleanOld, 8000);   // (after an update, its Setup needs a moment to close)
   });
+  app.on("will-quit", cleanWork);
   app.on("window-all-closed", () => app.quit());
 }
 
@@ -187,11 +303,19 @@ const OUT_BACKUP = path.join(app.getPath("appData"), "FileCompressor-settings", 
 const isDefaultOut = (d) => path.resolve(outDirOf(d)) === path.resolve(defaultOutDir());
 function outExists(d) { if (!d) return false; if (isDefaultOut(d)) return true; try { return fs.statSync(d).isDirectory(); } catch (_) { return false; } }
 ipcMain.on("dir-exists", (e, p) => { e.returnValue = outExists(p); });
+// the same for the page's regular check: nothing waits while a sleeping or network disk answers
+ipcMain.handle("dir-exists-later", async (_e, d) => {
+  if (!d) return false;
+  if (isDefaultOut(d)) return true;
+  try { return (await fs.promises.stat(d)).isDirectory(); } catch (_) { return false; }
+});
 ipcMain.on("out-dir-set", (_e, p) => {
   if (!p) return;
+  outNow = p;
   try { fs.mkdirSync(path.dirname(OUT_BACKUP), { recursive: true }); fs.writeFileSync(OUT_BACKUP, JSON.stringify({ outputDir: p })); } catch (_) { /* */ }
 });
-ipcMain.on("out-dir-get", (e) => { try { e.returnValue = JSON.parse(fs.readFileSync(OUT_BACKUP, "utf8")).outputDir || ""; } catch (_) { e.returnValue = ""; } });
+function savedOut() { try { return JSON.parse(fs.readFileSync(OUT_BACKUP, "utf8")).outputDir || ""; } catch (_) { return ""; } }
+ipcMain.on("out-dir-get", (e) => { e.returnValue = savedOut(); });
 ipcMain.handle("choose-out", async (_e, current) => {
   const r = await dialog.showOpenDialog(win, { title: T("Save results in"), defaultPath: current || undefined, properties: ["openDirectory", "createDirectory"] });
   if (r.canceled || !r.filePaths[0]) return null;
@@ -207,10 +331,14 @@ ipcMain.on("start", (_e, items, settings) => {
     if (win) { win.webContents.send("out-missing", settings.outputDir); win.webContents.send("finished", { stopped: true, missing: true, outRoot: settings.outputDir }); }
     return;
   }
+  outNow = settings.outputDir;
+  settings.workDir = workDir();
+  stopping = false;
   worker = utilityProcess.fork(path.join(__dirname, "engine", "worker.js"), [], { serviceName: "FileCompressor engine", stdio: "ignore" });
   let finished = false;
   const byId = new Map(items.map(i => [i.id, i]));
   worker.on("message", (m) => {
+    if (m.type === "item" && m.data.status === "review") held.set(m.data.held, { it: byId.get(m.data.id), d: m.data, settings });
     if (m.type === "item" && m.data.status === "done" && settings.history !== false) addHistory(byId.get(m.data.id), m.data);
     if (m.type === "item" && (m.data.status === "done" || m.data.status === "failed" || m.data.status === "skipped")) {
       const it = byId.get(m.data.id) || {};
@@ -226,8 +354,8 @@ ipcMain.on("start", (_e, items, settings) => {
   });
   worker.on("exit", () => {
     // the engine crashed (for example out of memory): tell the page so the list is not stuck
-    if (!finished) L.log("error", "the engine stopped unexpectedly (out of memory or crashed)");
-    if (!finished && win) win.webContents.send("finished", { crashed: true, outRoot: settings.outputDir });
+    if (!finished && !stopping) L.log("error", "the engine stopped unexpectedly (out of memory or crashed)");
+    if (!finished && win) win.webContents.send("finished", { crashed: !stopping, stopped: stopping, outRoot: settings.outputDir });
     worker = null;
     if (win) win.setProgressBar(-1);
   });
@@ -249,7 +377,7 @@ ipcMain.on("log", (_e, level, msg) => L.log(level === "error" ? "error" : "info"
 ipcMain.on("open-log", () => { const f = L.logFile(); if (f && fs.existsSync(f)) shell.openPath(f); });
 // ------------------------------------------------------------------ updates (1.10: asked and shown inside the page)
 const UPD = { repo: "Gabrydl/FileCompressor", asset: "FileCompressor-Setup.exe", name: "FileCompressor" };
-let updateInfo = null, updateChecked = false;
+let updateInfo = null, updateChecked = false, updating = false;
 function checkUpdate() {
   if (updateChecked) return;
   updateChecked = true;
@@ -264,14 +392,17 @@ ipcMain.handle("update-install", async () => {
   if (!updateInfo) return false;
   if (updateInfo.portable) { shell.openExternal(updateInfo.page); return "page"; }
   if (worker) return false;
+  if (!(await askHeld())) return "later";
+  updating = true;
   try {
     let last = -1;
     await updater.install(UPD, updateInfo, (f) => {
       const p = Math.round(f * 100);
       if (p !== last && win) { last = p; win.webContents.send("update-progress", f); win.setProgressBar(f >= 1 ? -1 : f); }
-    }, () => { L.log("info", `installing update ${updateInfo.version}`); if (win) win.webContents.send("update-progress", 2); });
+    }, () => { L.log("info", `installing update ${updateInfo.version}`); if (win) win.webContents.send("update-progress", 2); }, cleanWork);
     return true;
   } catch (e) {
+    updating = false;
     L.log("error", "update download failed: " + (e.message || e));
     if (win) win.setProgressBar(-1);
     return false;
@@ -317,8 +448,7 @@ ipcMain.handle("thumb", async (_e, it) => {
     if (it.kind === "image") return "data:image/png;base64," + (await image.previewPng(it.path, 200)).toString("base64");
     if (it.kind === "pdf" && fs.statSync(it.path).size < 200 * 1024 * 1024) return "data:image/png;base64," + (await pdf.renderPage(it.path, 0, 200)).png.toString("base64");
     if (it.kind === "video") {
-      const dir = path.join(PREVIEW_ROOT, "thumbs");
-      fs.mkdirSync(dir, { recursive: true });
+      const dir = workSub("thumbs");
       const f = path.join(dir, it.id + "-" + Date.now() + ".jpg");
       const i = await media.inspect(it.path);
       await media.frame(it.path, Math.min(30, (i.duration || 0) * 0.1), f, 320);
@@ -333,8 +463,7 @@ ipcMain.handle("look", async (_e, it) => {
   try {
     if (!it || !it.path || !fs.existsSync(it.path)) return { type: "none", error: T("The file isn't there anymore.") };
     if (it.kind === "image") {
-      const dir = path.join(PREVIEW_ROOT, "views");
-      fs.mkdirSync(dir, { recursive: true });
+      const dir = workSub("views");
       const f = path.join(dir, "look-" + it.id + "-" + Date.now() + ".png");
       fs.writeFileSync(f, await image.previewPng(it.path, 2200));
       return { type: "image", url: share(f) };
@@ -352,8 +481,7 @@ ipcMain.handle("look-play", async (e, it) => {
     if (!it || !it.path || !fs.existsSync(it.path)) return { error: T("The file isn't there anymore.") };
     const st = fs.statSync(it.path), key = it.path + "|" + st.size + "|" + st.mtimeMs;
     if (playable.has(key) && fs.existsSync(playable.get(key))) return { url: share(playable.get(key)) };
-    const dir = path.join(PREVIEW_ROOT, "views");
-    fs.mkdirSync(dir, { recursive: true });
+    const dir = workSub("views");
     const vid = it.kind === "video";
     const out = path.join(dir, "play-" + it.id + "-" + Date.now() + (vid ? ".mp4" : ".m4a"));
     const info = await media.probe(it.path).catch(() => ({}));
@@ -371,8 +499,7 @@ ipcMain.handle("look-play", async (e, it) => {
 ipcMain.on("open-with", (_e, p) => { if (p && fs.existsSync(p)) execFile("rundll32.exe", ["shell32.dll,OpenAs_RunDLL", p], () => {}); });
 
 ipcMain.handle("preview", async (_e, it, page = 0) => {
-  const dir = path.join(PREVIEW_ROOT, "views");
-  fs.mkdirSync(dir, { recursive: true });
+  const dir = workSub("views");
   const tag = it.id + "-" + Date.now();
   const before = it.path, after = it.held || it.out;
   try {
@@ -403,12 +530,11 @@ ipcMain.handle("preview", async (_e, it, page = 0) => {
 });
 ipcMain.handle("review-save", (_e, it, settings) => {
   try {
-    const f = finalize(it, it.held, { ...settings, outputDir: outDirOf(settings.outputDir) });
-    if (settings.history !== false) addHistory(it, { out: f.dest, origTo: f.origTo, oldSize: it.oldSize, newSize: it.newSize });
+    const f = saveHeld(it, it.held, it, { ...settings, outputDir: outDirOf(settings.outputDir) });
     return { ok: true, out: f.dest, origTo: f.origTo, note: f.note };
   } catch (e) { return { ok: false, error: String(e.message || e) }; }
 });
-ipcMain.handle("review-discard", (_e, held) => { try { if (held && held.startsWith(PREVIEW_ROOT)) fs.rmSync(path.dirname(held), { recursive: true, force: true }); } catch (_) { /* */ } return true; });
+ipcMain.handle("review-discard", (_e, file) => { try { if (held.delete(file)) fs.rmSync(path.dirname(file), { recursive: true, force: true }); } catch (_) { /* */ } return true; });
 
 // ------------------------------------------------------------------ Ctrl+V: files copied in Explorer, or a screenshot
 function clipboardPaths() {
@@ -458,12 +584,21 @@ ipcMain.on("focused", (e) => { e.returnValue = !!(win && win.isFocused()); });
 // ------------------------------------------------------------------ "Compress with FileCompressor" in the Explorer right-click menu
 function reg(args) { return new Promise(res => execFile("reg.exe", args, { windowsHide: true }, (err) => res(!err))); }
 const MENU_KEYS = ["HKCU\\Software\\Classes\\*\\shell\\FileCompressor", "HKCU\\Software\\Classes\\Directory\\shell\\FileCompressor"];
+/** True when a menu entry already says what would be written: asked at every start, written only when something changed
+ *  (the program moved, another language). A value reg.exe prints in another alphabet is simply written again. */
+function menuUpToDate(k, exe) {
+  return new Promise(res => execFile("reg.exe", ["query", k, "/s"], { windowsHide: true }, (err, out) => {
+    const have = err ? [] : String(out).split(/\r?\n/).map(l => l.split("    REG_SZ    ")[1]);
+    res([T("Compress with FileCompressor"), `"${exe}"`, "Player", `"${exe}" "%1"`].every(v => have.includes(v)));
+  }));
+}
 async function setExplorerMenu(on) {
   if (process.platform !== "win32" || !app.isPackaged) return false;
   const exe = app.getPath("exe");
   let ok = true;
   for (const k of MENU_KEYS) {
     if (!on) { await reg(["delete", k, "/f"]); continue; }
+    if (await menuUpToDate(k, exe)) continue;
     ok = (await reg(["add", k, "/ve", "/d", T("Compress with FileCompressor"), "/f"])) && ok;
     ok = (await reg(["add", k, "/v", "Icon", "/d", `"${exe}"`, "/f"])) && ok;
     ok = (await reg(["add", k, "/v", "MultiSelectModel", "/d", "Player", "/f"])) && ok;

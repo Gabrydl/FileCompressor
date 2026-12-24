@@ -558,3 +558,10 @@
 558|Size, formats and the options of every tab are saved under this name. Press and hold one of your presets to change or delete it.
 559|{0} ready to check: tap each one to compare, then save.
 560|Drag it out of the window to WhatsApp, Discord, an email…
+561|This total can't be reached with these files.
+562|The new files are added as soon as the list is finished.
+563|Save them
+564|Some results are not saved yet.
+565|Save them in the folder you chose, or discard them? Originals stay untouched either way.
+566|Surround sound saved as stereo
+567|Android stopped the work: open the app and start again.

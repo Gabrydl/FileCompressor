@@ -20,6 +20,7 @@ object Media {
         var video: VInfo? = null
         var audio: AInfo? = null
         val audioCodecs = mutableListOf<String>()
+        val layouts = mutableListOf<String>()   // stereo, 5.1(side)... for each audio track
         val subs = mutableListOf<String>()
         var cover = ""
     }
@@ -47,6 +48,7 @@ object Media {
             if (a != null) {
                 if (info.audio == null) info.audio = AInfo(a.groupValues[1].lowercase(), Regex("""\bmono\b""").containsMatchIn(a.groupValues[2]))
                 info.audioCodecs.add(a.groupValues[1].lowercase())
+                info.layouts.add(Regex("""Hz,\s*([^,]+)""").find(a.groupValues[2])?.groupValues?.get(1)?.trim() ?: "stereo")
             }
             Regex("""Stream #\S+.*?Subtitle:\s*([a-z0-9_]+)""", RegexOption.IGNORE_CASE).find(line)?.let { info.subs.add(it.groupValues[1].lowercase()) }
             if (info.cover.isEmpty()) Regex("""Stream #\S+.*?Video:\s*([a-z0-9_]+).*attached pic""", RegexOption.IGNORE_CASE).find(line)?.let { info.cover = it.groupValues[1].lowercase() }
@@ -131,6 +133,10 @@ object Media {
         return f
     }
 
+    /** H.264 needs an even width and height (screen recordings often are not): the odd line of pixels is cut off, nothing is resized. */
+    private fun evenSides(vi: VInfo, side: Int, fmt: String): List<String> =
+        if (fmt != "webm" && side <= 0 && (vi.w % 2 != 0 || vi.h % 2 != 0)) listOf("crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0") else emptyList()
+
     private fun fmtNum(d: Double): String = if (d == floor(d)) d.toInt().toString() else "%.3f".format(java.util.Locale.US, d)
 
     // ------------------------------------------------------------------ every audio track, subtitles and cover pictures are kept
@@ -162,6 +168,14 @@ object Media {
         if (info.cover.isEmpty() || info.video != null) return Extra(emptyList(), "")
         if ((fmt == "mp3" || fmt == "m4a") && (info.cover == "mjpeg" || info.cover == "png")) return Extra(listOf("-map", "0:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic"), "")
         return Extra(emptyList(), "Cover picture left out (${fmt.uppercase()} can't hold it)")
+    }
+
+    /** Opus refuses some surround layouts, for example the "5.1(side)" of most films: those tracks become stereo. */
+    private val OPUS_LAYOUTS = listOf("mono", "stereo", "1 channels", "2 channels", "3.0", "quad", "5.0", "5.1", "6.1", "7.1")
+    private fun stereoArgs(info: Info, tracks: Int): Extra {
+        val args = mutableListOf<String>()
+        info.layouts.take(tracks).forEachIndexed { i, l -> if (l !in OPUS_LAYOUTS) args += listOf("-ac:a:$i", "2") }
+        return Extra(args, if (args.isNotEmpty()) "Surround sound saved as stereo" else "")
     }
 
     private fun tracksNote(info: Info) = if (info.audioCodecs.size > 1) "${info.audioCodecs.size} audio tracks kept" else ""
@@ -196,8 +210,9 @@ object Media {
         }
         val tiny = vK < 50
         val sz = pickSize(vi, s, vK)
-        val vf = videoFilters(vi, sz)
+        val vf = videoFilters(vi, sz) + evenSides(vi, sz.side, fmt)
         val webm = fmt == "webm"
+        val st = if (webm && info.audio != null) stereoArgs(info, nA) else Extra(emptyList(), "")
         val speed = s.speed
         val passlog = File(ctx.tmp, "pass").absolutePath
         // 1.13.2: bits for each pixel of each frame, after any resize: from 0.06 up the phone's video chip does it in a
@@ -239,21 +254,21 @@ object Media {
                 if (first) { Ff.run(base + listOf("-pass", "1", "-an", "-f", "null", "-"), ctx, dur, 0.0, 0.45); measured = true }
                 val acodec = when {
                     info.audio == null -> listOf("-an")
-                    webm -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "libopus", "-b:a", "${aK}k")
+                    webm -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "libopus", "-b:a", "${aK}k") + st.args
                     else -> listOf("-map", if (oneTrack) "0:a:0" else "0:a", "-c:a", "aac", "-b:a", "${aK}k")
                 }
                 val cont = if (fmt == "mp4" || fmt == "mov") listOf("-movflags", "+faststart") else emptyList()
                 Ff.run(base + listOf("-pass", "2") + acodec + sub.args + listOf("-map_metadata", "0") + cont + listOf(out.absolutePath), ctx, dur, if (first) 0.45 else 0.0, 1.0)
             }
             size = out.length()
-            if (size <= target * 1.02 || tries >= 2) break
+            if (size <= ctx.limit || tries >= 2) break
             vK = vK * (target / size) * 0.96 - (if (tries > 0) 10 else 0)
             if (vK < 40) break
             tries++
         }
-        val note = if (size > target * 1.05) "Couldn't fully reach the target without ruining quality." else ""
+        val note = if (size > ctx.limit) "Couldn't fully reach the target without ruining quality." else ""
         return Result(out, size, listOf(inp.note, if (notes.isNotEmpty()) "Resized to " + notes.joinToString(", ") else "",
-            if (oneTrack) "Only the first audio track kept, to fit the size" else tracksNote(info),
+            if (oneTrack) "Only the first audio track kept, to fit the size" else tracksNote(info), st.note,
             if (tiny) "Very low quality: the video is long for this size" else "", sub.note, note).filter { it.isNotEmpty() }.joinToString(". "))
     }
 
@@ -291,6 +306,8 @@ object Media {
         val copyV = !inp.trimmed && vf.isEmpty() && (okV == null || vi.codec in okV)
         val au = info.audio
         val copyA = au == null || okA == null || info.audioCodecs.all { it in okA }
+        val filters = if (copyV) vf else vf + evenSides(vi, side and 1.inv(), fmt)
+        val st = if (fmt == "webm" && !copyA) stereoArgs(info, info.audioCodecs.size) else Extra(emptyList(), "")
         val sub = subtitleArgs(info, fmt)
         val speed = s.speed
         val v = when {
@@ -301,7 +318,7 @@ object Media {
         val a = when {
             au == null -> listOf("-an")
             copyA -> listOf("-c:a", "copy")
-            fmt == "webm" -> listOf("-c:a", "libopus", "-b:a", "128k")
+            fmt == "webm" -> listOf("-c:a", "libopus", "-b:a", "128k") + st.args
             else -> listOf("-c:a", "aac", "-b:a", "160k")
         }
         ctx.stage("Converting")
@@ -319,9 +336,9 @@ object Media {
             }
         }
         Ff.run(inp.args + listOf("-map", "0:V:0") + (if (au != null) listOf("-map", "0:a") else emptyList()) + sub.args +
-            (if (vf.isNotEmpty()) listOf("-vf", vf.joinToString(",")) else emptyList()) + v + a + listOf("-map_metadata", "0") +
+            (if (filters.isNotEmpty()) listOf("-vf", filters.joinToString(",")) else emptyList()) + v + a + listOf("-map_metadata", "0") +
             (if (fmt == "mp4" || fmt == "mov") listOf("-movflags", "+faststart") else emptyList()) + listOf(out.absolutePath), ctx, inp.dur)
-        return Result(out, out.length(), listOf(inp.note, if (copyV) "Not re-encoded: no quality lost" else "", tracksNote(info), sub.note).filter { it.isNotEmpty() }.joinToString(". "))
+        return Result(out, out.length(), listOf(inp.note, if (copyV) "Not re-encoded: no quality lost" else "", tracksNote(info), st.note, sub.note).filter { it.isNotEmpty() }.joinToString(". "))
     }
 
     /**
@@ -355,6 +372,9 @@ object Media {
         return "mp3"
     }
 
+    /** The bitrates an MP3 can have: LAME takes the nearest one, also a higher one, so the nearest lower one is asked for. */
+    private val MP3_KBPS = listOf(24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320)
+
     fun compressAudio(src: File, outIn: File, s: Settings, target: Double, ctx: Ctx, infoIn: Info? = null, noteIn: String = ""): Result {
         val info = infoIn ?: probe(src)
         val au = info.audio ?: throw Fail("no audio track")
@@ -368,16 +388,30 @@ object Media {
         val mono = s.audioMono && !au.mono
         var k = floor(target * 8 / inp.dur / 1000 * 0.97).toInt()
         val maxK = if (fmt == "opus") 256 else 320
-        if (k < (if (fmt == "opus") 12 else 24)) throw Fail("target too small")
+        val minK = if (fmt == "opus") 12 else 24
+        if (k < minK) throw Fail("target too small")
         k = min(k, if (mono) 192 else maxK)
         if (info.bitrate > 0 && k >= info.bitrate && fmt == ext && !inp.trimmed && !mono) throw Skip("already well compressed")
-        val extra = mutableListOf<String>()
-        if ((k < 48 && !au.mono) || s.audioMono) extra += listOf("-ac", "1")
-        if (k < 40 && fmt != "opus") extra += listOf("-ar", "22050")
         val cov = if (info.video != null) Extra(emptyList(), "") else coverArgs(info, fmt)
-        ctx.stage("Compressing")
-        Ff.run(inp.args + listOf("-map", "0:a:0") + audioCodec(fmt, k) + extra + (if (cov.args.isNotEmpty()) cov.args else listOf("-vn")) + listOf("-map_metadata", "0", out.absolutePath), ctx, inp.dur)
-        return Result(out, out.length(), listOf(note, inp.note, if (mono) "Mono" else "", cov.note).filter { it.isNotEmpty() }.joinToString(". "))
+        val st = if (fmt == "opus") stereoArgs(info, 1) else Extra(emptyList(), "")
+        var tries = 0
+        while (true) {
+            if (fmt == "mp3") k = MP3_KBPS.last { b -> b <= k }
+            val extra = mutableListOf<String>()
+            if ((k < 48 && !au.mono) || s.audioMono) extra += listOf("-ac", "1") else extra += st.args
+            if (k < 40 && fmt != "opus") extra += listOf("-ar", "22050")
+            ctx.stage(if (tries > 0) "Fine-tuning size" else "Compressing")
+            Ff.run(inp.args + listOf("-map", "0:a:0") + audioCodec(fmt, k) + extra + (if (cov.args.isNotEmpty()) cov.args else listOf("-vn")) + listOf("-map_metadata", "0", out.absolutePath), ctx, inp.dur)
+            if (out.length() <= ctx.limit || tries >= 3) break
+            // over the size (the cover picture counts too, and some encoders go a little over): the difference comes off the bitrate
+            val next = min(k - 1, floor(k - (out.length() - target) * 8 / inp.dur / 1000).toInt())
+            if (next < minK) break
+            k = next
+            tries++
+        }
+        val size = out.length()
+        return Result(out, size, listOf(note, inp.note, if (mono) "Mono" else "", if (k < 48) "" else st.note, cov.note,
+            if (size > ctx.limit) "Couldn't fully reach the target without ruining quality." else "").filter { it.isNotEmpty() }.joinToString(". "))
     }
 
     fun convertAudio(src: File, outIn: File, s: Settings, ctx: Ctx, infoIn: Info? = null, note: String = ""): Result {
@@ -397,10 +431,11 @@ object Media {
             else -> listOf("-c:a", "libopus", "-b:a", "128k")
         }
         val cov = if (info.video != null) Extra(emptyList(), "") else coverArgs(info, fmt)
+        val st = if (fmt == "opus" && !mono) stereoArgs(info, 1) else Extra(emptyList(), "")
         ctx.stage("Converting")
-        Ff.run(inp.args + listOf("-map", "0:a:0") + codec + (if (mono) listOf("-ac", "1") else emptyList()) + (if (cov.args.isNotEmpty()) cov.args else listOf("-vn")) + listOf("-map_metadata", "0") +
+        Ff.run(inp.args + listOf("-map", "0:a:0") + codec + (if (mono) listOf("-ac", "1") else st.args) + (if (cov.args.isNotEmpty()) cov.args else listOf("-vn")) + listOf("-map_metadata", "0") +
             (if (fmt == "m4a") listOf("-movflags", "+faststart") else emptyList()) + listOf(out.absolutePath), ctx, inp.dur)
-        return Result(out, out.length(), listOf(note, inp.note, if (mono) "Mono" else "", cov.note).filter { it.isNotEmpty() }.joinToString(". "))
+        return Result(out, out.length(), listOf(note, inp.note, if (mono) "Mono" else "", st.note, cov.note).filter { it.isNotEmpty() }.joinToString(". "))
     }
 
     // ------------------------------------------------------------------ for the tick boxes and the before/after view

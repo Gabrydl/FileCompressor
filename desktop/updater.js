@@ -4,6 +4,7 @@
 // opens it again. The portable version only gets a link to the new zip. Every failure (offline, rate limit...) is silent.
 const { app, BrowserWindow } = require("electron");
 const https = require("https");
+const crypto = require("crypto");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -69,17 +70,32 @@ async function check(opts) {
     const asset = (rel.assets || []).find((a) => a.name.toLowerCase() === opts.asset.toLowerCase());
     const current = app.getVersion();
     if (!asset || !isNewer(rel.tag_name, current)) return null;
-    return { version: tuple(rel.tag_name).join("."), current, portable: isPortable(opts.name), page: rel.html_url || `https://github.com/${opts.repo}/releases/latest`, url: asset.browser_download_url };
+    return { version: tuple(rel.tag_name).join("."), current, portable: isPortable(opts.name), page: rel.html_url || `https://github.com/${opts.repo}/releases/latest`, url: asset.browser_download_url,
+      size: asset.size || 0, digest: String(asset.digest || "") };
   } catch (_) { return null; }
 }
 
+/** Where the new Setup is downloaded: next to the settings, not in TEMP on C: (main.js empties it at the next start). */
+const folder = () => path.join(app.getPath("userData"), "update");
+
+/** Throws unless the file is exactly the one GitHub lists: same size and same SHA-256 ("digest" of the release file). */
+async function verify(file, info) {
+  if (info.size && fs.statSync(file).size !== info.size) throw new Error("the downloaded Setup has a wrong size");
+  if (!/^sha256:[0-9a-f]{64}$/i.test(info.digest)) return;   // GitHub gives it for every file since June 2025
+  const h = crypto.createHash("sha256");
+  for await (const c of fs.createReadStream(file)) h.update(c);
+  if ("sha256:" + h.digest("hex") !== info.digest.toLowerCase()) throw new Error("the downloaded Setup is not the published one (wrong checksum)");
+}
+
 /**
- * Downloads the new Setup (onProgress 0..1), then onInstalling(), then runs it silently: it closes the app, installs over it
+ * Downloads the new Setup (onProgress 0..1), checks it, then onInstalling(), then runs it silently: it closes the app, installs over it
  * (settings are kept) and opens it again. A flag file in TEMP tells a FileCompressor opened meanwhile to wait instead of starting.
  */
-async function install(opts, info, onProgress, onInstalling) {
-  const setup = path.join(os.tmpdir(), `${opts.name}-Setup-${info.version}.exe`);
+async function install(opts, info, onProgress, onInstalling, onExit) {
+  fs.mkdirSync(folder(), { recursive: true });
+  const setup = path.join(folder(), `${opts.name}-Setup-${info.version}.exe`);
   await download(info.url, setup + ".part", onProgress);
+  try { await verify(setup + ".part", info); } catch (e) { fs.rmSync(setup + ".part", { force: true }); throw e; }
   fs.renameSync(setup + ".part", setup);
   onProgress(1);
   if (onInstalling) onInstalling();
@@ -87,6 +103,7 @@ async function install(opts, info, onProgress, onInstalling) {
   try { fs.writeFileSync(FLAG(opts.name), String(Date.now())); } catch (_) { /* */ }
   spawn(setup, ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"], { detached: true, stdio: "ignore" }).unref();
   for (const w of BrowserWindow.getAllWindows()) { try { w.destroy(); } catch (_) { /* */ } }
+  if (onExit) onExit();
   app.exit(0);
 }
 
@@ -95,4 +112,4 @@ function installing(name) {
   try { return Date.now() - fs.statSync(FLAG(name)).mtimeMs < 4 * 60 * 1000; } catch (_) { return false; }
 }
 
-module.exports = { check, install, installing, FLAG };
+module.exports = { check, install, installing, verify, folder, FLAG };

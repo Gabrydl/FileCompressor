@@ -215,8 +215,11 @@ function openMenu(anchor) {
   setTimeout(() => addEventListener("pointerdown", close, true), 0);
   addEventListener("keydown", function esc(e) { if (e.key === "Escape") { m.remove(); removeEventListener("keydown", esc); } });
 }
+let askFirst = null;
+/** fn() runs before the page is loaded again in another language: it can keep things aside, or return false to stop the change. */
+export function beforeLanguage(fn) { askFirst = fn; }
 export function setLanguage(code) {
-  if (!CODES.includes(code) || code === LANG) { const m = document.getElementById("langMenu"); if (m) m.remove(); return; }
+  if (!CODES.includes(code) || code === LANG || (askFirst && askFirst() === false)) { const m = document.getElementById("langMenu"); if (m) m.remove(); return; }
   try { localStorage.setItem("ui.lang", code); } catch (_) { /* */ }
   try { if (window.Desktop && window.Desktop.setLang) window.Desktop.setLang(code); } catch (_) { /* */ }
   location.reload();

@@ -558,3 +558,10 @@
 558|Tamanho, formatos e opções de cada aba são salvos com este nome. Toque e segure uma das suas predefinições para alterá-la ou excluí-la.
 559|{0} para conferir: toque em cada um para comparar e depois salve.
 560|Arraste para fora da janela, para o WhatsApp, Discord, um e-mail…
+561|Não dá para chegar a este total com estes arquivos.
+562|Os novos arquivos são adicionados assim que a lista terminar.
+563|Salvar
+564|Alguns resultados ainda não foram salvos.
+565|Salvar na pasta escolhida ou descartar? Os originais ficam intactos nos dois casos.
+566|Som surround salvo em estéreo
+567|O Android parou o trabalho: abra o app e comece de novo.

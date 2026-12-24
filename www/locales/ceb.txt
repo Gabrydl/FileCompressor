@@ -558,3 +558,10 @@
 558|Ma-save niining ngalan ang gidak-on, mga format ug mga opsyon sa matag tab. Pugngi og dugay ang usa sa imong mga preset aron usbon o papason kini.
 559|{0} susihon: i-tap ang matag usa aron ikumpara, dayon i-save.
 560|I-drag kini gawas sa window ngadto sa WhatsApp, Discord, usa ka email…
+561|Dili maabot kining kinatibuk-an niining mga file.
+562|Idugang ang bag-ong mga file inig kahuman sa lista.
+563|I-save sila
+564|Naay mga resulta nga wala pa ma-save.
+565|I-save sila sa folder nga imong gipili, o ilabay? Dili matandog ang mga orihinal bisan asa niini.
+566|Gi-save ang surround sound isip stereo
+567|Gihunong sa Android ang trabaho: ablihi ang app ug sugdi pag-usab.

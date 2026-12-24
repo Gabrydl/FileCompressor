@@ -558,3 +558,10 @@
 558|Velikost, formáty a možnosti všech karet se uloží pod tímto názvem. Podržením prstu na své předvolbě ji můžete změnit nebo smazat.
 559|Ke kontrole: {0}. Klepněte na každý, porovnejte a pak uložte.
 560|Přetáhněte ho z okna do WhatsAppu, Discordu, e-mailu…
+561|S těmito soubory nelze této celkové velikosti dosáhnout.
+562|Nové soubory se přidají, jakmile seznam doběhne.
+563|Uložit je
+564|Některé výsledky ještě nejsou uložené.
+565|Uložit je do zvolené složky, nebo zahodit? Originály zůstanou v obou případech nedotčené.
+566|Prostorový zvuk uložen jako stereo
+567|Android práci zastavil: otevřete aplikaci a spusťte ji znovu.

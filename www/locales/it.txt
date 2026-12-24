@@ -558,3 +558,10 @@
 558|Dimensione, formati e opzioni di ogni scheda vengono salvati con questo nome. Tieni premuto uno dei tuoi preset per cambiarlo o eliminarlo.
 559|{0} da controllare: tocca ognuno per confrontare, poi salva.
 560|Trascinalo fuori dalla finestra su WhatsApp, Discord, un'email…
+561|Con questi file non si può arrivare a questo totale.
+562|I nuovi file vengono aggiunti appena la lista finisce.
+563|Salvali
+564|Alcuni risultati non sono ancora salvati.
+565|Vuoi salvarli nella cartella scelta o scartarli? Gli originali restano comunque intatti.
+566|Audio surround salvato in stereo
+567|Android ha fermato il lavoro: apri l'app e avvia di nuovo.

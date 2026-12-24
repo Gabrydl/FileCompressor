@@ -472,6 +472,8 @@ input.bad { border-color: var(--bad); }
 .total-cap input { width: 86px; height: 30px; padding: 0 8px; font-size: 13px; }
 .total-cap select { height: 30px; padding: 0 22px 0 8px; font-size: 13px; width: auto; background-position: right 5px center; background-size: 13px; }
 .total-cap.on input { border-color: var(--accent); }
+.total-cap.err input { border-color: var(--bad); }
+.summary .cap-fail { display: block; color: var(--bad); font-weight: 550; }
 .files-head .head-btns { flex: none; }
 
 /* ------------------------------------------------------------ own size in each row */

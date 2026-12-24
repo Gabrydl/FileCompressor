@@ -63,7 +63,8 @@
 
   function tick() {
     clearTimeout(timer);
-    var s = ready ? snap() : null;
+    // in the background with nothing running there is nothing to show: the list isn't asked for until the app is back
+    var s = ready && (expecting || !document.hidden) ? snap() : null;
     if (s) {
       if (lastAllFiles !== s.allFiles) {
         var first = lastAllFiles === null;

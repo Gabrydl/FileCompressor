@@ -558,3 +558,10 @@
 558|Veličina, formati i opcije svake kartice spremaju se pod ovim nazivom. Drži pritisnut jedan od svojih predložaka da ga promijeniš ili izbrišeš.
 559|Za provjeru: {0}. Dodirni svaku za usporedbu, pa spremi.
 560|Odvuci je iz prozora u WhatsApp, Discord, e-poštu…
+561|S ovim datotekama nije moguće postići ovu ukupnu veličinu.
+562|Nove datoteke dodaju se čim popis završi.
+563|Spremi ih
+564|Neki rezultati još nisu spremljeni.
+565|Spremiti ih u odabranu mapu ili ih odbaciti? Originali u oba slučaja ostaju netaknuti.
+566|Surround zvuk spremljen kao stereo
+567|Android je zaustavio rad: otvori aplikaciju i pokreni ponovno.

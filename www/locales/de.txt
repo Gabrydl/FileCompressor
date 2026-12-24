@@ -558,3 +558,10 @@
 558|Größe, Formate und die Optionen aller Reiter werden unter diesem Namen gespeichert. Halte eine deiner Vorlagen gedrückt, um sie zu ändern oder zu löschen.
 559|{0} zu prüfen: tippe jede an, um zu vergleichen, und speichere dann.
 560|Zieh sie aus dem Fenster in WhatsApp, Discord, eine E-Mail…
+561|Diese Gesamtgröße ist mit diesen Dateien nicht erreichbar.
+562|Die neuen Dateien werden hinzugefügt, sobald die Liste fertig ist.
+563|Speichern
+564|Einige Ergebnisse sind noch nicht gespeichert.
+565|Im gewählten Ordner speichern oder verwerfen? Die Originale bleiben in beiden Fällen unverändert.
+566|Surround-Ton als Stereo gespeichert
+567|Android hat die Arbeit gestoppt: Öffne die App und starte neu.

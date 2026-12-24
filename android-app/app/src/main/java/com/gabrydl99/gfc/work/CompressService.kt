@@ -17,6 +17,7 @@ import kotlin.concurrent.thread
 /** Keeps the work going with the screen off or the app in the background (notification with progress). */
 class CompressService : Service() {
     private var worker: Thread? = null
+    @Volatile private var timedOut = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -34,7 +35,7 @@ class CompressService : Service() {
                 try {
                     while (true) {
                         Thread.sleep(1000)
-                        if (!Engine.running) break
+                        if (!Engine.running || timedOut) break
                         val (done, total) = Engine.counts()
                         nm.notify(ID, note(Tr.t("Compressing {0} of {1}", minOf(done + 1, total), total), done, total, false))
                     }
@@ -47,11 +48,23 @@ class CompressService : Service() {
                 if (wl.isHeld) wl.release()
                 val (done, _) = Engine.counts()
                 stopForeground(STOP_FOREGROUND_REMOVE)
+                if (timedOut) nm.cancel(ID)   // (the progress may have been shown once more after the stop)
                 if (!Engine.abortRequested) nm.notify(ID + 1, finished(done))
                 stopSelf()
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** Android 15 and later: at most 6 hours a day with the app in the background, then the service has a few seconds to stop or the
+     *  app is closed as crashed. The files already done stay; the rest is stopped, and opening the app gives it the time back. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        timedOut = true
+        Engine.abortRequested = true
+        AppLog.line("INFO", "Stopped by Android's time limit for work in the background")
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).notify(ID + 1, message(Tr.t("Android stopped the work: open the app and start again.")))
+        stopSelf()
     }
 
     private fun channel() {
@@ -66,9 +79,11 @@ class CompressService : Service() {
         Notification.Builder(this, CH).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("FileCompressor").setContentText(text)
             .setOngoing(true).setOnlyAlertOnce(true).setContentIntent(open()).setProgress(maxOf(total, 1), done, indeterminate).build()
 
-    private fun finished(done: Int): Notification =
+    private fun finished(done: Int): Notification = message(if (done == 1) Tr.t("1 file finished") else Tr.t("{0} files finished", done))
+
+    private fun message(text: String): Notification =
         Notification.Builder(this, CH).setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle("FileCompressor")
-            .setContentText(if (done == 1) Tr.t("1 file finished") else Tr.t("{0} files finished", done)).setAutoCancel(true).setContentIntent(open()).build()
+            .setContentText(text).setAutoCancel(true).setContentIntent(open()).build()
 
     companion object {
         private const val CH = "work"

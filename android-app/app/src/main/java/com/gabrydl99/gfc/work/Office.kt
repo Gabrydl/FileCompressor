@@ -13,7 +13,7 @@ object Office {
     private val MEDIA = Regex("""\.(mp4|mov|m4v|wmv|avi|mp3|m4a|wav|wma)$""", RegexOption.IGNORE_CASE)
     private val LADDER = listOf(2200 to 80, 1800 to 72, 1500 to 64, 1250 to 56, 1000 to 48, 800 to 40)
 
-    private class Built(val file: File, val count: Int, val media: Boolean)
+    private class Built(val file: File, val count: Int, val media: Boolean, val big: Boolean)
 
     private fun build(src: File, out: File, maxDim: Int, quality: Int, ctx: Ctx): Built {
         val zip = try { ZipFile(src) } catch (_: Exception) { throw Fail("This file isn't a valid Office document (or it's password-protected).") }
@@ -26,6 +26,7 @@ object Office {
             val renames = LinkedHashMap<String, String>()                // file name -> new file name
             var count = 0
             var media = false
+            var big = false
             for (name in names) {
                 ctx.check()
                 if (name.endsWith("/") || !name.contains("/media/")) continue
@@ -35,6 +36,7 @@ object Office {
                 if (e.size in 0 until 40000) continue
                 val buf = z.getInputStream(e).use { it.readBytes() }
                 if (buf.size < 40000) continue
+                big = true
                 val r = try { Images.shrinkBytes(buf, maxDim, quality, false) } catch (_: Throwable) { null } ?: continue
                 if (r.first.size >= buf.size * 0.92) continue
                 val isJpg = Regex("""\.jpe?g$""", RegexOption.IGNORE_CASE).containsMatchIn(name)
@@ -71,7 +73,7 @@ object Office {
                     zo.closeEntry()
                 }
             }
-            return Built(out, count, media)
+            return Built(out, count, media, big)
         }
     }
 
@@ -86,13 +88,13 @@ object Office {
             val b = best
             if (b == null || size < b.file.length()) { b?.file?.delete(); best = r } else r.file.delete()
             ctx.progress((k + 1).toDouble() / ladder.size)
-            if (size <= target || r.count == 0) break
+            if (size <= target || !r.big) break   // no big picture inside: the stronger steps can't do more
         }
         val b = best!!
-        if (b.file.length() >= orig * 0.99) throw Skip(if (b.count > 0 || !s.officePhotos) "already well compressed" else "There are no pictures inside to compress.")
+        if (b.file.length() >= orig * 0.99) throw Skip(if (b.big || !s.officePhotos) "already well compressed" else "There are no pictures inside to compress.")
         b.file.renameTo(out)
         val notes = mutableListOf<String>()
-        if (out.length() > target * 1.05) notes.add("Couldn't fully reach the target without ruining the pictures.")
+        if (out.length() > ctx.limit) notes.add("Couldn't fully reach the target without ruining the pictures.")
         if (b.media) notes.add("Videos/audio embedded in the file were left as they are.")
         return Result(out, out.length(), notes.joinToString(" "))
     }

@@ -45,7 +45,7 @@ async function probe(file) {
     p.on("close", () => resolve(s));
   });
   if (out === null) throw new Fail("ffmpeg is missing");
-  const info = { duration: 0, video: null, audio: null, bitrate: 0, audioCodecs: [], subs: [], cover: "" };
+  const info = { duration: 0, video: null, audio: null, bitrate: 0, audioCodecs: [], layouts: [], subs: [], cover: "" };
   const d = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(out);
   if (d) info.duration = (+d[1]) * 3600 + (+d[2]) * 60 + parseFloat(d[3]);
   const br = /bitrate:\s*(\d+)\s*kb\/s/.exec(out);
@@ -61,6 +61,7 @@ async function probe(file) {
     if (a) {
       if (!info.audio) info.audio = { codec: a[1].toLowerCase(), mono: /\bmono\b/.test(a[2]) };
       info.audioCodecs.push(a[1].toLowerCase());
+      info.layouts.push((/Hz,\s*([^,]+)/.exec(a[2]) || ["", "stereo"])[1].trim());
     }
     const sub = /Stream #\S+.*?Subtitle:\s*([a-z0-9_]+)/i.exec(line);
     if (sub) info.subs.push(sub[1].toLowerCase());
@@ -146,9 +147,19 @@ function videoFilters(info, sz) {
   if (sz.fps) f.push(`fps=${sz.fps}`);
   return f;
 }
+/** H.264 needs an even width and height (screen recordings often are not): the odd line of pixels is cut off, nothing is resized. */
+function evenSides(info, sz, fmt) {
+  return fmt !== "webm" && !sz.side && (info.video.w % 2 || info.video.h % 2) ? ["crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0"] : [];
+}
 
 
 // ------------------------------------------------------------------ every audio track, subtitles and cover pictures are kept
+/** Opus refuses some surround layouts, for example the "5.1(side)" of most films: those tracks become stereo. */
+const OPUS_LAYOUTS = ["mono", "stereo", "1 channels", "2 channels", "3.0", "quad", "5.0", "5.1", "6.1", "7.1"];
+function stereoArgs(info, tracks) {
+  const args = info.layouts.slice(0, tracks).flatMap((l, i) => (OPUS_LAYOUTS.includes(l) ? [] : [`-ac:a:${i}`, "2"]));
+  return { args, note: args.length ? "Surround sound saved as stereo" : "" };
+}
 const TEXT_SUBS = ["subrip", "srt", "ass", "ssa", "mov_text", "webvtt", "text"];
 /** Subtitle tracks the chosen container can hold: -map and -c:s for each, and how many had to be left out. */
 function subtitleArgs(info, fmt) {
@@ -203,8 +214,9 @@ async function compressVideo(src, out, s, target, ctx) {
   }
   const tiny = vK < 50;
   const sz = pickSize(info, s, vK);
-  const vf = videoFilters(info, sz);
+  const vf = [...videoFilters(info, sz), ...evenSides(info, sz, fmt)];
   const webm = fmt === "webm";
+  const st = webm ? stereoArgs(info, nA) : { args: [], note: "" };
   const speed = s.speed || "balanced";
   const passlog = path.join(ctx.tmp, "pass");
   const nul = process.platform === "win32" ? "NUL" : "/dev/null";
@@ -217,7 +229,7 @@ async function compressVideo(src, out, s, target, ctx) {
   if (sz.fps) notes.push(`${Math.round(sz.fps)} fps`);
   for (;;) {
     const amap = oneTrack ? "0:a:0" : "0:a";
-    const acodec = !info.audio ? ["-an"] : webm ? ["-map", amap, "-c:a", "libopus", "-b:a", `${aK}k`] : ["-map", amap, "-c:a", "aac", "-b:a", `${aK}k`];
+    const acodec = !info.audio ? ["-an"] : webm ? ["-map", amap, "-c:a", "libopus", "-b:a", `${aK}k`, ...st.args] : ["-map", amap, "-c:a", "aac", "-b:a", `${aK}k`];
     const cont = fmt === "mp4" || fmt === "mov" ? ["-movflags", "+faststart"] : [];
     if (hw) {
       // one pass on the card; it tends to go a few % over, so it aims a little lower the first time
@@ -245,13 +257,13 @@ async function compressVideo(src, out, s, target, ctx) {
     await run([...base, "-pass:v", "2", ...acodec, ...sub.args, "-map_metadata", "0", ...cont, out], { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal, from: first ? 0.45 : 0, to: 1 });
     }
     size = fs.statSync(out).size;
-    if (size <= target * 1.02 || tries >= 2) break;
+    if (size <= ctx.limit || tries >= 2) break;
     vK = vK * (target / size) * 0.96 - (tries ? 10 : 0);
     if (vK < 40) break;
     tries++;
   }
-  const note = size > target * 1.05 ? "Couldn't fully reach the target without ruining quality." : "";
-  return { out, size, note: [inp.note, notes.length ? "Resized to " + notes.join(", ") : "", oneTrack ? "Only the first audio track kept, to fit the size" : info.audioCodecs.length > 1 ? `${info.audioCodecs.length} audio tracks kept` : "", tiny ? "Very low quality: the video is long for this size" : "", sub.note, note].filter(Boolean).join(". ") };
+  const note = size > ctx.limit ? "Couldn't fully reach the target without ruining quality." : "";
+  return { out, size, note: [inp.note, notes.length ? "Resized to " + notes.join(", ") : "", oneTrack ? "Only the first audio track kept, to fit the size" : info.audioCodecs.length > 1 ? `${info.audioCodecs.length} audio tracks kept` : "", st.note, tiny ? "Very low quality: the video is long for this size" : "", sub.note, note].filter(Boolean).join(". ") };
 }
 
 // ------------------------------------------------------------------ convert a video (no size goal)
@@ -281,6 +293,8 @@ async function convertVideo(src, out, s, ctx) {
   const okA = fmt === "webm" ? WEBM_A : fmt === "mkv" ? null : MP4_A;
   const copyV = !inp.trimmed && !vf.length && (!okV || okV.includes(info.video.codec));
   const copyA = !info.audio || !okA || info.audioCodecs.every(c => okA.includes(c));
+  if (!copyV) vf.push(...evenSides(info, sz, fmt));
+  const st = fmt === "webm" && info.audio && !copyA ? stereoArgs(info, info.audioCodecs.length) : { args: [], note: "" };
   const sub = subtitleArgs(info, fmt);
   const speed = s.speed || "balanced";
   // 1.13.2: a re-encode to H.264 on the graphics card: about the same size and look as x264 CRF 21, 3 times faster
@@ -290,7 +304,7 @@ async function convertVideo(src, out, s, ctx) {
     : hw ? nv
     : fmt === "webm" ? ["-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", VP9_SPEED[speed] || "2", "-pix_fmt", "yuv420p"]
       : ["-c:v", "libx264", "-crf", speed === "best" ? "19" : "21", "-preset", X264_PRESET[speed] || "medium", "-pix_fmt", "yuv420p"];
-  const a = !info.audio ? ["-an"] : copyA ? ["-c:a", "copy"] : fmt === "webm" ? ["-c:a", "libopus", "-b:a", "128k"] : ["-c:a", "aac", "-b:a", "160k"];
+  const a = !info.audio ? ["-an"] : copyA ? ["-c:a", "copy"] : fmt === "webm" ? ["-c:a", "libopus", "-b:a", "128k", ...st.args] : ["-c:a", "aac", "-b:a", "160k"];
   ctx.stage("Converting");
   const go = (vc) => run([...inp.args, "-map", "0:V:0", ...(info.audio ? ["-map", "0:a"] : []), ...sub.args, ...(vf.length ? ["-vf", vf.join(",")] : []), ...vc, ...a,
     "-map_metadata", "0", ...(fmt === "mp4" || fmt === "mov" ? ["-movflags", "+faststart"] : []), out],
@@ -300,7 +314,7 @@ async function convertVideo(src, out, s, ctx) {
     // the card refused this file: the processor, as before
     await go(["-c:v", "libx264", "-crf", "21", "-preset", X264_PRESET[speed] || "medium", "-pix_fmt", "yuv420p"]);
   }
-  return { out, size: fs.statSync(out).size, note: [inp.note, copyV ? "Not re-encoded: no quality lost" : "", info.audioCodecs.length > 1 ? `${info.audioCodecs.length} audio tracks kept` : "", sub.note].filter(Boolean).join(". ") };
+  return { out, size: fs.statSync(out).size, note: [inp.note, copyV ? "Not re-encoded: no quality lost" : "", info.audioCodecs.length > 1 ? `${info.audioCodecs.length} audio tracks kept` : "", st.note, sub.note].filter(Boolean).join(". ") };
 }
 
 // ------------------------------------------------------------------ audio
@@ -310,6 +324,8 @@ const AUDIO_CODEC = {
   ogg: (k) => ["-c:a", "libvorbis", "-b:a", `${k}k`],
   opus: (k) => ["-c:a", "libopus", "-b:a", `${k}k`],
 };
+// the bitrates an MP3 can have: LAME takes the nearest one, also a higher one, so the nearest lower one is asked for
+const MP3_KBPS = [24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
 function audioOut(ext, want) {
   if (want && want !== "keep") return want;
   if (ext === "mp3" || ext === "ogg" || ext === "opus") return ext;
@@ -328,17 +344,31 @@ async function compressAudio(src, out, s, target, ctx, info = null, note = "") {
   const mono = !!s.audioMono && !info.audio.mono;
   let k = Math.floor(target * 8 / inp.dur / 1000 * 0.97);
   const max = fmt === "opus" ? 256 : 320;
-  if (k < (fmt === "opus" ? 12 : 24)) throw new Fail("target too small");
+  const min = fmt === "opus" ? 12 : 24;
+  if (k < min) throw new Fail("target too small");
   k = Math.min(k, mono ? 192 : max);
   if (info.bitrate && k >= info.bitrate && fmt === ext && !inp.trimmed && !mono) throw new Skip("already well compressed");
-  const extra = [];
-  if (k < 48 || s.audioMono) extra.push("-ac", "1");
-  if (k < 40 && fmt !== "opus") extra.push("-ar", "22050");
   const cov = info.video ? { args: [], note: "" } : coverArgs(info, fmt);
-  ctx.stage("Compressing");
-  await run([...inp.args, "-map", "0:a:0", ...AUDIO_CODEC[fmt](k), ...extra, ...(cov.args.length ? cov.args : ["-vn"]), "-map_metadata", "0", out],
-    { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal });
-  return { out, size: fs.statSync(out).size, note: [note, inp.note, mono ? "Mono" : "", cov.note].filter(Boolean).join(". ") };
+  const st = fmt === "opus" ? stereoArgs(info, 1) : { args: [], note: "" };
+  const fit = (x) => (fmt === "mp3" ? MP3_KBPS.filter(b => b <= x).pop() : x);
+  let size = 0;
+  for (let tries = 0; ; tries++) {
+    k = fit(k);
+    const extra = [];
+    if (k < 48 || s.audioMono) extra.push("-ac", "1");
+    else extra.push(...st.args);
+    if (k < 40 && fmt !== "opus") extra.push("-ar", "22050");
+    ctx.stage(tries ? "Fine-tuning size" : "Compressing");
+    await run([...inp.args, "-map", "0:a:0", ...AUDIO_CODEC[fmt](k), ...extra, ...(cov.args.length ? cov.args : ["-vn"]), "-map_metadata", "0", out],
+      { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal });
+    size = fs.statSync(out).size;
+    if (size <= ctx.limit || tries >= 3) break;
+    // over the size (the cover picture counts too, and some encoders go a little over): the difference comes off the bitrate
+    const next = Math.min(k - 1, Math.floor(k - (size - target) * 8 / inp.dur / 1000));
+    if (next < min) break;
+    k = next;
+  }
+  return { out, size, note: [note, inp.note, mono ? "Mono" : "", k < 48 ? "" : st.note, cov.note, size > ctx.limit ? "Couldn't fully reach the target without ruining quality." : ""].filter(Boolean).join(". ") };
 }
 async function convertAudio(src, out, s, ctx, info = null, note = "") {
   info = info || await probe(src);
@@ -353,11 +383,12 @@ async function convertAudio(src, out, s, ctx, info = null, note = "") {
   const codec = fmt === "mp3" ? ["-c:a", "libmp3lame", "-q:a", "2", "-id3v2_version", "3"]
     : fmt === "m4a" ? (info.audio.codec === "aac" && !mono && !inp.trimmed ? ["-c:a", "copy"] : ["-c:a", "aac", "-b:a", mono ? "96k" : "192k"])
       : fmt === "ogg" ? ["-c:a", "libvorbis", "-q:a", "6"] : ["-c:a", "libopus", "-b:a", "128k"];
+  const st = fmt === "opus" && !mono ? stereoArgs(info, 1) : { args: [], note: "" };
   const cov = info.video ? { args: [], note: "" } : coverArgs(info, fmt);
   ctx.stage("Converting");
-  await run([...inp.args, "-map", "0:a:0", ...codec, ...(mono ? ["-ac", "1"] : []), ...(cov.args.length ? cov.args : ["-vn"]), "-map_metadata", "0", ...(fmt === "m4a" ? ["-movflags", "+faststart"] : []), out],
+  await run([...inp.args, "-map", "0:a:0", ...codec, ...(mono ? ["-ac", "1"] : st.args), ...(cov.args.length ? cov.args : ["-vn"]), "-map_metadata", "0", ...(fmt === "m4a" ? ["-movflags", "+faststart"] : []), out],
     { duration: inp.dur, onProgress: ctx.progress, signal: ctx.signal });
-  return { out, size: fs.statSync(out).size, note: [note, inp.note, mono ? "Mono" : "", cov.note].filter(Boolean).join(". ") };
+  return { out, size: fs.statSync(out).size, note: [note, inp.note, mono ? "Mono" : "", st.note, cov.note].filter(Boolean).join(". ") };
 }
 
 // ------------------------------------------------------------------ for the tick boxes and the before/after view

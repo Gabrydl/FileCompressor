@@ -558,3 +558,10 @@
 558|La taille, les formats et les options de chaque onglet sont enregistrés sous ce nom. Appuie longuement sur un de tes préréglages pour le modifier ou le supprimer.
 559|{0} à vérifier : touche chacun pour comparer, puis enregistre.
 560|Fais-le glisser hors de la fenêtre vers WhatsApp, Discord, un e-mail…
+561|Impossible d'atteindre ce total avec ces fichiers.
+562|Les nouveaux fichiers sont ajoutés dès que la liste est terminée.
+563|Les enregistrer
+564|Certains résultats ne sont pas encore enregistrés.
+565|Les enregistrer dans le dossier choisi, ou les ignorer ? Les originaux restent intacts dans les deux cas.
+566|Son surround enregistré en stéréo
+567|Android a arrêté le travail : ouvre l'app et recommence.

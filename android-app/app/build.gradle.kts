@@ -20,8 +20,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // must stay above the APK already on the phone (107000 = 1.7.0), so it installs as an update
-        versionCode = (project.findProperty("appCode") as String?)?.toInt() ?: 113200
-        versionName = (project.findProperty("appVersion") as String?) ?: "1.13.2"
+        versionCode = (project.findProperty("appCode") as String?)?.toInt() ?: 114000
+        versionName = (project.findProperty("appVersion") as String?) ?: "1.14.0"
     }
 
     sourceSets["main"].assets.srcDir(wwwOut)

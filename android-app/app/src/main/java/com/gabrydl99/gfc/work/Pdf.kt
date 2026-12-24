@@ -255,7 +255,7 @@ object Pdf {
                     val size = r.file.length()
                     keep(r.file, r.count, r.done)
                     ctx.progress(0.15 + 0.85 * (i + 1) / LADDER.size)
-                    if (size <= target || r.count == 0) break
+                    if (size <= target) break   // (a gentle step that changes nothing says nothing about the stronger ones)
                 }
             }
         }
@@ -267,7 +267,7 @@ object Pdf {
         val lossless = !s.pdfAsPictures && bestCount == 0 && !s.pdfGray
         if (s.pdfGray) notes.add("Black and white")
         if (lossless) notes.add("No quality lost" + if (bestDone.isNotEmpty()) ": " + bestDone.joinToString(", ") else "")
-        if (size > target * 1.05) notes.add(if (info.photos > 0 || s.pdfAsPictures) "Couldn't fully reach the target without ruining the pictures" else "Text-only PDF: this is as small as it gets without quality loss")
+        if (size > ctx.limit) notes.add(if (info.photos > 0 || s.pdfAsPictures) "Couldn't fully reach the target without ruining the pictures" else "Text-only PDF: this is as small as it gets without quality loss")
         return Result(out, size, notes.joinToString(". "))
     }
 

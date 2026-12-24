@@ -85,7 +85,7 @@ function diagnose(msg, kind) {
   if (m.includes("couldn't open this picture")) return D("The picture couldn't be opened", ["The file may be damaged, or not really an image despite its extension.", "Some rare variants (unusual TIFF or HEIC flavours) aren't supported."], ["Open it in Photos or Paint, save it again as JPG or PNG, then retry."]);
   if (m.includes("valid office")) return D("The Office file couldn't be opened", ["It may be protected with a password.", "It may be an old .doc/.ppt/.xls file renamed to .docx/.pptx/.xlsx."], ["Open it in Word, PowerPoint or Excel and save a fresh .docx/.pptx/.xlsx copy."]);
   if (m.includes("open this pdf")) return D("The PDF couldn't be opened", ["The file may be damaged or incomplete (for example an interrupted download or copy)."], ["Check that the file opens correctly in a PDF reader.", "Print it to a new PDF, then try again."]);
-  if (m.includes("memory") || m.includes("allocation")) return D("Not enough memory", ["The file is very large (for example a huge photo or PDF)."], ["Close other programs and try again, or process this file on its own."]);
+  if (m.includes("memory") || m.includes("allocation") || /\b(m|re|c)alloc\b/.test(m)) return D("Not enough memory", ["The file is very large (for example a huge photo or PDF)."], ["Close other programs and try again, or process this file on its own."]);
   if (m.includes("ffmpeg could not process")) return D("The video/audio engine couldn't read or write this file", ["It may use an unusual codec, or be copy-protected (DRM, like purchased movies).", "The file may have broken timestamps or an unusual structure."], ["Check that the file plays correctly in a player.", "Use 'Convert only' to MP4 first, then compress the converted file."]);
   return D("Something unexpected went wrong", ["The file may be damaged or in a variant the program doesn't handle."], ["Try the file again on its own."]);
 }
@@ -137,7 +137,20 @@ function restore(entry, removeCopy) {
 }
 
 // ------------------------------------------------------------------ the runner
-const PREVIEW_ROOT = path.join(os.tmpdir(), "FileCompressor-preview");
+/** The folder for half-made files: main.js gives one inside the save folder (workDir), the TEMP folder is only the way out. */
+function workIn(base, name) {
+  try { const d = path.join(base.workDir, name); fs.mkdirSync(d, { recursive: true }); return d; }
+  catch (_) { const d = path.join(TEMP_WORK, String(process.pid), name); fs.mkdirSync(d, { recursive: true }); return d; }
+}
+const TEMP_WORK = path.join(os.tmpdir(), "FileCompressor-work");
+
+// one file, several names
+const SAME_FORMAT = { jpeg: "jpg", jfif: "jpg", m4v: "mp4", aac: "m4a" };
+/** True when the settings ask for another format than the one the file has. */
+function otherFormat(kind, ext, s) {
+  const want = { video: s.videoFormat, image: s.imageFormat, audio: s.audioFormat }[kind];
+  return !!want && want !== "keep" && want !== (SAME_FORMAT[ext] || ext);
+}
 
 class Runner {
   constructor({ ffmpeg, send }) {
@@ -183,7 +196,7 @@ class Runner {
   /** One file, from start to "done" / "skipped" / "failed". Never throws. */
   async one(it, base, signal, tally) {
     const s = { ...base, ...(it.over || {}), ...(it.trim || {}) };
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "FileCompressor-"));
+    const tmp = fs.mkdtempSync(path.join(workIn(base, "jobs"), "j"));
     const send = (patch) => this.send("item", { id: it.id, ...patch });
     let lastP = -1;
     const ctx = {
@@ -199,27 +212,33 @@ class Runner {
       const wanted = s.mode === "PERCENT" ? st.size * s.percent / 100 : s.mode === "SIZE" ? s.targetBytes : 0;
       // something else than size was asked (trim, exact pixels, no EXIF, mono, grey...): never skip as "already small"
       const extra = !!(it.trim && (it.trim.trimStart || it.trim.trimEnd)) || (it.kind === "image" && (s.photoResize || s.photoStripExif)) || (it.kind === "audio" && s.audioMono) || (it.kind === "pdf" && s.pdfGray);
+      // over this the engines try again, and say so when it can't be reached: a size is a limit, a percentage is "about"
+      ctx.limit = s.mode === "PERCENT" ? wanted * 1.02 : wanted;
+      const convert = { video: media.convertVideo, audio: media.convertAudio, image: image.convert }[it.kind];
+      const below = s.mode === "SIZE" && st.size <= wanted, other = otherFormat(it.kind, ext, s);
       let target = wanted;
       let r;
       if (s.mode === "CONVERT") {
-        if (it.kind === "pdf" || it.kind === "office") throw new Skip("cannot convert");
-        r = it.kind === "video" ? await media.convertVideo(it.path, tmpOut, s, ctx)
-          : it.kind === "audio" ? await media.convertAudio(it.path, tmpOut, s, ctx)
-            : await image.convert(it.path, tmpOut, s, ctx);
+        if (!convert) throw new Skip("cannot convert");
+        r = await convert(it.path, tmpOut, s, ctx);
       } else {
-        if (s.mode === "SIZE" && st.size <= wanted) {
-          if (s.skipSmaller !== false && !extra) throw new Skip("below target");
-          target = st.size * (it.kind === "pdf" || it.kind === "office" ? 1 : 0.95);
+        if (below) {
+          if (s.skipSmaller !== false && !extra) {
+            if (!other) throw new Skip("below target");
+            r = await convert(it.path, tmpOut, s, ctx);   // already small enough, but another format was asked
+            if (r.size > wanted) r = null;                // the new format made it too big: squeezed to the size, below
+          } else target = st.size * (it.kind === "pdf" || it.kind === "office" ? 1 : 0.95);
         }
-        const fn = { video: media.compressVideo, audio: media.compressAudio, image: image.compress, pdf: pdf.compress, office: office.compress }[it.kind];
-        r = await fn(it.path, tmpOut, s, target, ctx);
-        if (r.size >= st.size && !extra) throw new Skip("already well compressed");
+        if (!r) {
+          const fn = { video: media.compressVideo, audio: media.compressAudio, image: image.compress, pdf: pdf.compress, office: office.compress }[it.kind];
+          r = await fn(it.path, tmpOut, s, target, ctx);
+          if (r.size >= st.size && !extra && !(below && other)) throw new Skip("already well compressed");
+        }
       }
       tally.done++; tally.saved += Math.max(0, st.size - r.size);
       if (s.preview) {
         // keep the result aside until the user looks at it and says "Save"
-        const keep = path.join(PREVIEW_ROOT, it.id + "-" + Date.now());
-        fs.mkdirSync(keep, { recursive: true });
+        const keep = workIn(base, "preview/" + it.id + "-" + Date.now());
         const held = path.join(keep, path.basename(it.path, path.extname(it.path)) + "_compressed" + path.extname(r.out));
         moveFile(r.out, held);
         send({ status: "review", progress: 1, newSize: r.size, oldSize: st.size, held, note: r.note || "" });
@@ -234,11 +253,12 @@ class Runner {
         send({ status: "failed", error: msg, why: diagnose(msg, it.kind) });
       }
     } finally {
-      fs.rm(tmp, { recursive: true, force: true }, () => {});
+      // at once: the app closes this process as soon as the list is finished
+      try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch (_) { /* cleaned at the next start */ }
     }
   }
 }
 
 const ALL_EXT = [...media.VIDEO_EXT, ...media.AUDIO_EXT, ...image.IMAGE_EXT, "pdf", ...office.OFFICE_EXT];
 
-module.exports = { Runner, expand, kindOf, ALL_EXT, inspect, finalize, restore, moveFile, PREVIEW_ROOT };
+module.exports = { Runner, expand, kindOf, ALL_EXT, inspect, finalize, restore, moveFile, TEMP_WORK };

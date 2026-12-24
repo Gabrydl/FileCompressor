@@ -558,3 +558,10 @@
 558|Tamanho, formatos e opções de cada separador são guardados com este nome. Mantenha premida uma das suas predefinições para alterá-la ou eliminá-la.
 559|{0} para conferir: toque em cada um para comparar e depois guarde.
 560|Arraste para fora da janela, para o WhatsApp, Discord, um e-mail…
+561|Não é possível chegar a este total com estes ficheiros.
+562|Os novos ficheiros são adicionados assim que a lista terminar.
+563|Guardar
+564|Alguns resultados ainda não foram guardados.
+565|Guardar na pasta escolhida ou descartar? Os originais ficam intactos nos dois casos.
+566|Som surround guardado em estéreo
+567|O Android parou o trabalho: abra a app e comece de novo.

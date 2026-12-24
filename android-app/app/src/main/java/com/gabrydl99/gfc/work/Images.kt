@@ -33,26 +33,36 @@ object Images {
     }
 
     // ------------------------------------------------------------------ opening
-    class Opened(val bmp: Bitmap, val w: Int, val h: Int, val reduced: Boolean)
+    /** [w] x [h] is the bitmap, [fullW] x [fullH] the picture in the file (both upright). */
+    class Opened(val bmp: Bitmap, val w: Int, val h: Int, val reduced: Boolean, val fullW: Int, val fullH: Int)
 
-    private fun open(srcIn: File, ctx: Ctx): Opened {
-        var src = srcIn
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        src.inputStream().use { BitmapFactory.decodeStream(it, null, o) }
-        if (o.outWidth <= 0 || o.outHeight <= 0) {
-            // formats Android can't read itself (TIFF, some BMP...): ffmpeg turns the first page into a PNG first
-            val png = File(ctx.tmp, "decoded.png")
-            try { Ff.run(listOf("-i", src.absolutePath, "-frames:v", "1", "-f", "image2", "-c:v", "png", png.absolutePath), ctx) } catch (e: Skip) { throw e } catch (_: Exception) { }
-            if (png.length() > 0) { src = png; o.outWidth = 0; src.inputStream().use { BitmapFactory.decodeStream(it, null, o) } }
-        }
-        if (o.outWidth <= 0 || o.outHeight <= 0) throw Fail("couldn't open this picture: unknown format")
-        var sample = 1
-        while (o.outWidth.toLong() / sample * (o.outHeight.toLong() / sample) > MAX_PIXELS) sample *= 2
-        val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-        val raw = try { src.inputStream().use { BitmapFactory.decodeStream(it, null, opts) } } catch (e: OutOfMemoryError) { throw Fail("Not enough memory to open this picture") }
-            ?: throw Fail("couldn't open this picture")
-        val rotated = applyOrientation(src, raw)
-        return Opened(rotated, rotated.width, rotated.height, sample > 1)
+    /** [side]: when only a small picture is needed, the file is read at a lower size, never under [side] px on the long side
+     *  (a whole 48 megapixel photo takes 192 MB of memory). */
+    private fun open(srcIn: File, ctx: Ctx, side: Int = 0): Opened {
+        // ffmpeg's copy, one for each call: two thumbnails can be made at the same time
+        var png: File? = null
+        try {
+            var src = srcIn
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            src.inputStream().use { BitmapFactory.decodeStream(it, null, o) }
+            if (o.outWidth <= 0 || o.outHeight <= 0) {
+                // formats Android can't read itself (TIFF, some BMP...): ffmpeg turns the first page into a PNG first
+                val tmp = File.createTempFile("decoded", ".png", ctx.tmp).also { png = it }
+                try { Ff.run(listOf("-i", src.absolutePath, "-frames:v", "1", "-f", "image2", "-c:v", "png", tmp.absolutePath), ctx) } catch (e: Skip) { throw e } catch (_: Exception) { }
+                if (tmp.length() > 0) { src = tmp; o.outWidth = 0; src.inputStream().use { BitmapFactory.decodeStream(it, null, o) } }
+            }
+            if (o.outWidth <= 0 || o.outHeight <= 0) throw Fail("couldn't open this picture: unknown format")
+            var sample = 1
+            while (o.outWidth.toLong() / sample * (o.outHeight.toLong() / sample) > MAX_PIXELS) sample *= 2
+            if (side > 0) while (max(o.outWidth, o.outHeight) / (sample * 2) >= side) sample *= 2
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            val raw = try { src.inputStream().use { BitmapFactory.decodeStream(it, null, opts) } } catch (e: OutOfMemoryError) { throw Fail("Not enough memory to open this picture") }
+                ?: throw Fail("couldn't open this picture")
+            val rawW = raw.width; val rawH = raw.height
+            val rotated = applyOrientation(src, raw)
+            val turned = rawW != rawH && rotated.width == rawH
+            return Opened(rotated, rotated.width, rotated.height, sample > 1, if (turned) o.outHeight else o.outWidth, if (turned) o.outWidth else o.outHeight)
+        } finally { png?.delete() }
     }
 
     /** Turns the pixels the way the camera says (EXIF), so dropping EXIF never turns a photo sideways. */
@@ -219,7 +229,7 @@ object Images {
             if (o.reduced) notes.add("Very large picture: opened at a lower size")
             if (b.palette) notes.add("Reduced to 256 colors")
             if (b.scale < 1) notes.add("Resized to ${(o.w * b.scale).roundToInt()}×${(o.h * b.scale).roundToInt()}")
-            if (b.buf.size > target * 1.05) notes.add("Couldn't fully reach the target without ruining the picture")
+            if (b.buf.size > ctx.limit) notes.add("Couldn't fully reach the target without ruining the picture")
             return Result(out, b.buf.size.toLong(), notes.joinToString(", "))
         } finally { o.bmp.recycle() }
     }
@@ -325,13 +335,25 @@ object Images {
 
     /** A PNG no bigger than [maxSide] (upright), for the before/after view. */
     fun previewPng(src: File, out: File, maxSide: Int, ctx: Ctx): Pair<Int, Int> {
-        val o = open(src, ctx)
+        val o = open(src, ctx, maxSide)
         try {
             val sc = min(1.0, maxSide.toDouble() / max(o.w, o.h))
             val b = if (sc < 1) scaled(o.bmp, max(1, (o.w * sc).roundToInt()), max(1, (o.h * sc).roundToInt())) else o.bmp
             try { out.writeBytes(encode(b, "png", 100)) } finally { if (b !== o.bmp) b.recycle() }
-            return o.w to o.h
+            return o.fullW to o.fullH
         } finally { o.bmp.recycle() }
+    }
+
+    private fun orientationOf(buf: ByteArray): Int = try {
+        ExifInterface(java.io.ByteArrayInputStream(buf)).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)
+    } catch (_: Exception) { 1 }
+
+    /** Puts back the "turn me" tag that phones give to upright photos (re-encoding drops it). */
+    private fun withOrientation(jpg: ByteArray, o: Int): ByteArray {
+        if (o !in 2..8 || jpg.size < 2) return jpg
+        val tag = byteArrayOf(-1, 0xE1.toByte(), 0, 34, 'E'.code.toByte(), 'x'.code.toByte(), 'i'.code.toByte(), 'f'.code.toByte(), 0, 0,
+            'M'.code.toByte(), 'M'.code.toByte(), 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, o.toByte(), 0, 0, 0, 0, 0, 0)
+        return jpg.copyOfRange(0, 2) + tag + jpg.copyOfRange(2, jpg.size)
     }
 
     /** Used by the Office engine: re-encode one embedded picture. Returns null if it can't be read. */
@@ -346,7 +368,7 @@ object Images {
             val s = min(1.0, maxDim.toDouble() / max(bmp.width, bmp.height))
             val b = if (s < 1) scaled(bmp, max(1, (bmp.width * s).roundToInt()), max(1, (bmp.height * s).roundToInt())) else bmp
             try {
-                return if (keepPng || b.hasAlpha()) encode(b, "png", 100) to "png" else encode(b, "jpg", quality) to "jpg"
+                return if (keepPng || b.hasAlpha()) encode(b, "png", 100) to "png" else withOrientation(encode(b, "jpg", quality), orientationOf(buf)) to "jpg"
             } finally { if (b !== bmp) b.recycle() }
         } finally { bmp.recycle() }
     }
@@ -469,7 +491,7 @@ object Gif {
         val notes = mutableListOf("Animation kept (${g.frames} frames)")
         if (noteIn.isNotEmpty()) notes.add(noteIn)
         if (b.scale < 1) notes.add("Resized to ${(g.w * b.scale).roundToInt()}×${(g.h * b.scale).roundToInt()}")
-        if (b.size > target * 1.05) notes.add("Couldn't fully reach the target without ruining the animation")
+        if (b.size > ctx.limit) notes.add("Couldn't fully reach the target without ruining the animation")
         return Result(out, out.length(), notes.joinToString(", "))
     }
 }

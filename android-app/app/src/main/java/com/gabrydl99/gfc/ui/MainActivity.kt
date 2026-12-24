@@ -105,7 +105,12 @@ class MainActivity : ComponentActivity() {
                 if (u.host == HOST && (u.path ?: "").startsWith("/local/")) {
                     // pictures of the before/after view and the files it plays (only those Preview handed out)
                     val f = Preview.fileOf(u.lastPathSegment ?: "") ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), null)
-                    return try { WebResourceResponse(mimeOf(f), null, f.inputStream()) } catch (_: Exception) { null }
+                    return try {
+                        // a video can be moved forward only if a piece of it can be asked for (206), as on Windows
+                        val p = Preview.part(f, request.requestHeaders.entries.firstOrNull { it.key.equals("Range", true) }?.value)
+                        if (p == null) WebResourceResponse(mimeOf(f), null, f.inputStream())
+                        else WebResourceResponse(mimeOf(f), null, 206, "Partial Content", mapOf("Accept-Ranges" to "bytes", "Content-Range" to p.contentRange), p.stream)
+                    } catch (_: Exception) { null }
                 }
                 return assets.shouldInterceptRequest(u)
             }

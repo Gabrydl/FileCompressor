@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.concurrent.thread
 
 /** The list of files and the work on them. Lives as long as the app process, so the page can be closed and reopened. */
 @SuppressLint("StaticFieldLeak")
@@ -56,6 +57,20 @@ object Engine {
     fun init(c: Context) {
         app = c.applicationContext
         Ff.bin = File(app.applicationInfo.nativeLibraryDir, "libffmpeg.so").absolutePath
+        cleanOld()
+    }
+
+    /** The list starts empty with the app, so what an earlier run left (results never saved, copies of shared files, small pictures,
+     *  half-made files, the last update) is of no use. Moved aside at once, because this run uses the same folders; deleted in the background. */
+    private fun cleanOld() {
+        try {
+            val left = listOf(File(app.filesDir, "preview"), File(app.cacheDir, "look"), File(app.cacheDir, "views"), File(app.cacheDir, "update")).filter { it.exists() } +
+                (app.cacheDir.listFiles { f -> f.name.startsWith("job-") || f.name.startsWith("old-") } ?: emptyArray()).toList()
+            if (left.isEmpty()) return
+            val trash = File(app.cacheDir, "old-${System.currentTimeMillis()}").apply { mkdirs() }
+            left.forEachIndexed { k, f -> f.renameTo(File(trash, "$k")) }
+            thread(name = "clean") { trash.deleteRecursively() }
+        } catch (e: Exception) { AppLog.error("Cleaning up", e) }
     }
 
     // ------------------------------------------------------------------ settings (the page sends them before every run)
@@ -238,6 +253,13 @@ object Engine {
         }
     }
 
+    /** True when the settings ask for another format than the one the file has. */
+    private fun otherFormat(kind: String, ext: String, s: Settings): Boolean {
+        val want = when (kind) { "VIDEO" -> s.videoFormat; "IMAGE" -> s.imageFormat; "AUDIO" -> s.audioFormat; else -> "keep" }
+        val own = when (ext) { "jpeg", "jfif" -> "jpg"; "m4v" -> "mp4"; "aac" -> "m4a"; else -> ext }   // one file, several names
+        return want != "keep" && want != own
+    }
+
     private fun processOne(it: Item) {
         val tmp = File(app.cacheDir, "job-${it.id}-${System.currentTimeMillis()}").apply { mkdirs() }
         val ctx = Ctx(it, tmp)
@@ -260,30 +282,34 @@ object Engine {
             val wanted = when (s.mode) { "PERCENT" -> size * s.percent / 100.0; "SIZE" -> s.targetBytes; else -> 0.0 }
             // something else than size was asked (trim, exact pixels, no EXIF, mono, grey...): never skip as "already small"
             val extra = s.trimStart > 0 || s.trimEnd > 0 || (it.kind == "IMAGE" && (s.photoResize || s.photoStripExif)) || (it.kind == "AUDIO" && s.audioMono) || (it.kind == "PDF" && s.pdfGray)
-            var target = wanted
-            val r: Result
-            if (s.mode == "CONVERT") {
-                r = when (it.kind) {
-                    "VIDEO" -> Media.convertVideo(src, tmpOut, s, ctx)
-                    "AUDIO" -> Media.convertAudio(src, tmpOut, s, ctx)
-                    "IMAGE" -> Images.convert(src, tmpOut, s, ctx)
-                    else -> throw Skip("cannot convert")
-                }
-            } else {
-                if (s.mode == "SIZE" && size <= wanted) {
-                    if (s.skipSmaller && !extra) throw Skip("below target")
-                    target = size * (if (it.kind == "PDF" || it.kind == "OFFICE") 1.0 else 0.95)
-                }
-                if (target <= 0) target = size * 0.3
-                r = when (it.kind) {
-                    "VIDEO" -> Media.compressVideo(src, tmpOut, s, target, ctx)
-                    "AUDIO" -> Media.compressAudio(src, tmpOut, s, target, ctx)
-                    "IMAGE" -> Images.compress(src, tmpOut, s, target, ctx)
-                    "PDF" -> Pdf.compress(src, tmpOut, s, target, ctx)
-                    else -> Office.compress(src, tmpOut, s, target, ctx)
-                }
-                if (r.size >= size && !extra) throw Skip("already well compressed")
+            fun convert(): Result = when (it.kind) {
+                "VIDEO" -> Media.convertVideo(src, tmpOut, s, ctx)
+                "AUDIO" -> Media.convertAudio(src, tmpOut, s, ctx)
+                "IMAGE" -> Images.convert(src, tmpOut, s, ctx)
+                else -> throw Skip("cannot convert")
             }
+            // over this the engines try again, and say so when it can't be reached: a size is a limit, a percentage is "about"
+            ctx.limit = when (s.mode) { "PERCENT" -> wanted * 1.02; "SIZE" -> wanted; else -> Double.MAX_VALUE }
+            val below = s.mode == "SIZE" && size <= wanted
+            val other = otherFormat(it.kind, ext, s)
+            var target = wanted
+            var small: Result? = null
+            if (below) {
+                if (s.skipSmaller && !extra) {
+                    if (!other) throw Skip("below target")
+                    // already small enough, but another format was asked (null when that makes it too big: squeezed to the size, below)
+                    small = convert().takeIf { c -> c.size <= wanted }
+                } else target = size * (if (it.kind == "PDF" || it.kind == "OFFICE") 1.0 else 0.95)
+            }
+            if (target <= 0) target = size * 0.3
+            val r: Result = if (s.mode == "CONVERT") convert() else small ?: when (it.kind) {
+                "VIDEO" -> Media.compressVideo(src, tmpOut, s, target, ctx)
+                "AUDIO" -> Media.compressAudio(src, tmpOut, s, target, ctx)
+                "IMAGE" -> Images.compress(src, tmpOut, s, target, ctx)
+                "PDF" -> Pdf.compress(src, tmpOut, s, target, ctx)
+                else -> Office.compress(src, tmpOut, s, target, ctx)
+            }
+            if (s.mode != "CONVERT" && r.size >= size && !extra && !(below && other)) throw Skip("already well compressed")
             val notes = mutableListOf<String>()
             if (r.note.isNotEmpty()) notes.add(r.note)
             if (s.preview) {
@@ -424,7 +450,16 @@ object Engine {
 
     private fun moveFile(from: File, to: File) {
         if (from.renameTo(to)) return
-        from.inputStream().use { i -> to.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+        // another storage: copied under a hidden name and renamed when complete, so a full storage or a closed app never
+        // leaves half a file that looks like a result (written straight to its name only where hidden files are refused)
+        val hidden = File(to.parentFile, "." + to.name)
+        hidden.delete()
+        val part = if (try { hidden.createNewFile() } catch (_: Exception) { false }) hidden else to
+        try {
+            from.inputStream().use { i -> part.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+            if (part.length() != from.length()) throw Fail("no space left: the copy is not complete")
+            if (part !== to && !part.renameTo(to)) throw Fail("couldn't give the copy its name")
+        } catch (e: Exception) { part.delete(); throw e }
         from.delete()
     }
 

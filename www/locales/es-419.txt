@@ -558,3 +558,10 @@
 558|El tamaño, los formatos y las opciones de cada pestaña se guardan con este nombre. Mantén presionado uno de tus ajustes para cambiarlo o eliminarlo.
 559|{0} para revisar: toca cada uno para comparar y luego guarda.
 560|Arrástralo fuera de la ventana a WhatsApp, Discord, un correo…
+561|Con estos archivos no se puede llegar a este total.
+562|Los archivos nuevos se agregan en cuanto termine la lista.
+563|Guardarlos
+564|Algunos resultados todavía no se guardaron.
+565|¿Guardarlos en la carpeta elegida o descartarlos? Los originales quedan intactos en ambos casos.
+566|Sonido envolvente guardado en estéreo
+567|Android detuvo el trabajo: abre la app y empieza de nuevo.

@@ -4,6 +4,9 @@ import android.os.ParcelFileDescriptor
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.io.FilterInputStream
+import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -19,6 +22,31 @@ object Preview {
         return "https://appassets.androidplatform.net/local/$t"
     }
     fun fileOf(token: String): File? = shared[token]
+
+    /** The answer to the "Range" header a video or a sound sends to start and to jump. */
+    class Part(val stream: InputStream, val contentRange: String)
+
+    /** null = no usable range: the whole file is sent. [Part.stream] starts at the beginning of the file on purpose: the
+     *  WebView itself skips to the first byte asked for (skipping here too would skip twice). It only stops at the last one. */
+    fun part(f: File, range: String?): Part? {
+        val (from, to) = Regex("^bytes=(\\d*)-(\\d*)$").find(range?.trim() ?: "")?.destructured ?: return null
+        val size = f.length()
+        if (size > Int.MAX_VALUE) return null   // the WebView counts in 32 bits: over 2 GB the file goes whole, as before
+        val a = if (from.isEmpty()) maxOf(0L, size - (to.toLongOrNull() ?: return null)) else from.toLongOrNull() ?: return null
+        val b = if (from.isEmpty() || to.isEmpty()) size - 1 else minOf(to.toLongOrNull() ?: return null, size - 1)
+        if (a > b) return null
+        return Part(upTo(FileInputStream(f), b + 1), "bytes $a-$b/$size")
+    }
+
+    /** The first [length] bytes of [s]. */
+    private fun upTo(s: InputStream, length: Long): InputStream = object : FilterInputStream(s) {
+        private var left = length
+        override fun available(): Int = minOf(left, super.available().toLong()).toInt()
+        override fun read(): Int = if (left <= 0) -1 else super.read().also { if (it >= 0) left-- }
+        override fun read(b: ByteArray, off: Int, len: Int): Int =
+            if (left <= 0) -1 else super.read(b, off, minOf(len.toLong(), left).toInt()).also { if (it > 0) left -= it }
+        override fun skip(n: Long): Long = super.skip(minOf(n, left).coerceAtLeast(0)).also { left -= it }
+    }
 
     private fun pfdOf(f: File) = ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)
 

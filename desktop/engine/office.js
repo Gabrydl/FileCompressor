@@ -14,7 +14,7 @@ async function build(zipBytes, maxDim, quality, signal) {
   try { zip = await JSZip.loadAsync(zipBytes); } catch (_) { throw new Fail("This file isn't a valid Office document (or it's password-protected)."); }
   if (!zip.file("[Content_Types].xml")) throw new Fail("This file isn't a valid Office document.");
   const renames = {};
-  let count = 0, media = false;
+  let count = 0, media = false, big = false;
   for (const name of Object.keys(zip.files)) {
     if (signal.aborted) throw new Skip("stopped");
     const f = zip.files[name];
@@ -23,6 +23,7 @@ async function build(zipBytes, maxDim, quality, signal) {
     if (!PICTURE.test(name) || !maxDim) continue;
     const buf = await f.async("nodebuffer");
     if (buf.length < 40000) continue;
+    big = true;
     let r;
     try { r = await shrinkBuffer(buf, { maxDim, quality, keepPng: false }); } catch (_) { continue; }
     if (r.buf.length >= buf.length * 0.92) continue;
@@ -50,7 +51,7 @@ async function build(zipBytes, maxDim, quality, signal) {
     zip.file("[Content_Types].xml", ct);
   }
   const out = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 9 } });
-  return { bytes: out, count, media };
+  return { bytes: out, count, media, big };
 }
 
 /** Digitally signed documents keep their signature only if not a single byte changes, so they are left alone. */
@@ -68,12 +69,12 @@ async function compress(src, out, s, target, ctx) {
     const r = await build(bytes, ladder[k][0], ladder[k][1], ctx.signal);
     if (!best || r.bytes.length < best.bytes.length) best = r;
     ctx.progress((k + 1) / ladder.length);
-    if (r.bytes.length <= target || r.count === 0) break;
+    if (r.bytes.length <= target || !r.big) break;   // no big picture inside: the stronger steps can't do more
   }
-  if (best.bytes.length >= bytes.length * 0.99) throw new Skip(best.count || s.officePhotos === false ? "already well compressed" : "There are no pictures inside to compress.");
+  if (best.bytes.length >= bytes.length * 0.99) throw new Skip(best.big || s.officePhotos === false ? "already well compressed" : "There are no pictures inside to compress.");
   fs.writeFileSync(out, best.bytes);
   const notes = [];
-  if (best.bytes.length > target * 1.05) notes.push("Couldn't fully reach the target without ruining the pictures.");
+  if (best.bytes.length > ctx.limit) notes.push("Couldn't fully reach the target without ruining the pictures.");
   if (best.media) notes.push("Videos/audio embedded in the file were left as they are.");
   return { out, size: best.bytes.length, note: notes.join(" ") };
 }
